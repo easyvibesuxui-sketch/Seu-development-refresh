@@ -72,7 +72,7 @@ export default function Footer() {
       </div>
       <p className="relative mx-auto max-w-[1680px] border-t border-seu-line px-gutter py-6 text-[14px] text-seu-muted">
         © {new Date().getFullYear()} SEU Development · {t("Concept redesign", "კონცეფციის რედიზაინი")} ·{" "}
-        <a href="https://www.khomeriki.design/" rel="author" className="transition-colors hover:text-seu-accent-hi">Designed &amp; built by Nodari Khomeriki</a>
+        <a href="https://www.khomeriki.design/" rel="author" className="whitespace-nowrap transition-colors hover:text-seu-accent-hi">Designed &amp; built by Nodari Khomeriki</a>
       </p>
     </footer>
   );
