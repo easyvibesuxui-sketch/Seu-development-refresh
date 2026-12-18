@@ -198,8 +198,8 @@ export const LINES = {
   },
   // Handing over the tablet with the block on it (no recording yet: the subtitles carry it).
   tablet: {
-    ka: "აი, აიღეთ პლანშეტი. ბლოკი ჰოლოგრამად ჩანს: სართულს დააჭირეთ და გაიხსნება. დრეგით მოატრიალებთ, ზემოდანაც შეხედავთ.",
-    en: "Here, take the tablet. The block is on it as a hologram: click a floor and it opens. Drag to turn it, or look at it from above.",
+    ka: "აი, აიღეთ პლანშეტი. ბლოკი ჰოლოგრამად ჩანს: მიიტანეთ სართულზე და ნახავთ, რამდენი ბინაა თავისუფალი. დააჭირეთ და გაიხსნება.",
+    en: "Here, take the tablet. The block is on it as a hologram: point at a floor to see how many flats are free, and click it to open it.",
   },
   floor: {
     ka: "აი, ამ სართულის გეგმა. თავისუფალ ბინაზე დააჭირეთ და დეტალებს გაჩვენებთ.",

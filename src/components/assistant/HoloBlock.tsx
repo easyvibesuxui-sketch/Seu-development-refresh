@@ -1,16 +1,89 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { unitsOn } from "@/data/inventory";
+import { withBase } from "@/data/projects";
 import type { Lang } from "@/data/assistant";
 
 /*
- * The block as a hologram on the tablet: a stack of cyan floors over a glowing emitter, turning
- * slowly. Pointing at a floor lights it and names it; clicking lifts it out of the stack and the
- * tablet opens it. Drag turns the stack (and tips it, with a mouse); the arrow keys walk the
- * floors and Enter opens one.
+ * The block as a hologram on the tablet, made with Kling: one render of the Varketili tower as
+ * cyan light over an emitter (public/assistant/holo.webp) and a seamless idle loop of it
+ * (holo-loop.webm|mp4: the light shimmers, a scan band climbs, the rings pulse). The render has
+ * twelve floors above the ground floor; every block is built from its own horizontal slices
+ * (roof, the balcony floors, the floors with fins, the ground floor, the emitter) so the stack
+ * on screen always has the block's real floor count. Pointing at a floor lights its slice and
+ * names it; a click (or Enter) lifts that slice out and the tablet opens the floor. The arrow
+ * keys walk the floors. Reduced motion shows the still render.
  */
 const REDUCE = "(prefers-reduced-motion: reduce)";
+
+function useMedia(query: string) {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(query);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
+/** The media are cropped to this box of the Kling render; slice positions are in its pixels. */
+const SRC_W = 1360;
+type Band = [top: number, bottom: number];
+const ROOF: Band = [0, 82];
+const TOP_FLOOR: Band = [82, 189];
+/** Balcony floors, bottom up (under the top floor). */
+const BALCONY: Band[] = [
+  [621, 728],
+  [513, 621],
+  [404, 513],
+  [297, 404],
+  [189, 297],
+];
+/** Floors with fins, bottom up (the top one carries the line where the balconies start). */
+const FINS: Band[] = [
+  [1301, 1418],
+  [1188, 1301],
+  [1073, 1188],
+  [960, 1073],
+  [849, 960],
+  [728, 849],
+];
+const GROUND: Band = [1418, 1508];
+/** The cone of light under the block (squeezed on screen) and the emitter disc. */
+const BEAM: Band = [1508, 1800];
+const DISC: Band = [1800, 2070];
+const BEAM_SQUEEZE = 0.45;
+/** The tower's own width in the crop (the disc is wider), for hit areas and the highlight. */
+const TOWER: [left: number, right: number] = [60, 1301];
+/** Soft edge, in render pixels, along the sides and the foot of the crop. */
+const FEATHER = 56;
+
+/** The render's floors above the ground floor, bottom up. */
+const SRC_FLOORS: Band[] = [...FINS, ...BALCONY, TOP_FLOOR];
+
+/**
+ * The stack for a block, bottom up: the ground floor, then each floor mapped in order onto the
+ * render's floors (some repeat on a tall block, some are left out on a short one). Kept in order
+ * so the loop's scan band still climbs the block floor by floor.
+ */
+function stackOf(floors: number): Band[] {
+  const upper = Math.max(1, floors - 1);
+  const last = SRC_FLOORS.length - 1;
+  return [GROUND, ...Array.from({ length: upper }, (_, j) => SRC_FLOORS[upper === 1 ? last : Math.round((j * last) / (upper - 1))])];
+}
+
+type Layout = {
+  k: number;
+  x: number;
+  /** Screen top of each floor band (index 0 = floor 1) and its height, in CSS px. */
+  floors: { y: number; h: number }[];
+  roofY: number;
+  beamY: number;
+  discY: number;
+};
 
 export default function HoloBlock({
   block,
@@ -28,169 +101,261 @@ export default function HoloBlock({
 }) {
   const t = (en: string, ka: string) => (lang === "ka" ? ka : en);
   const rootRef = useRef<HTMLDivElement>(null);
-  const worldRef = useRef<HTMLDivElement>(null);
-  const view = useRef({ a: -32, t: 62 });
-  const spin = useRef(0.06);
-  const resting = useRef(false);
-  const moved = useRef(false);
-  const [u, setU] = useState(1);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
   const [hover, setHover] = useState<number | null>(null);
+  const reduce = useMedia(REDUCE);
+  const touch = useMedia("(pointer: coarse)");
+  const stack = useMemo(() => stackOf(floors), [floors]);
 
-  // One unit scales the model to the screen it is on.
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setU(Math.max(0.45, Math.min(e.contentRect.width / 560, e.contentRect.height / 520))));
+    const ro = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  const paint = () => {
-    const v = view.current;
-    worldRef.current?.style.setProperty("--a", `${v.a}deg`);
-    worldRef.current?.style.setProperty("--t", `${v.t}deg`);
-  };
+  // Fit the whole stack (roof to disc) into the screen, centred; on a phone the label line
+  // under it keeps its own strip.
+  const layout = useMemo<Layout | null>(() => {
+    if (!box.w || !box.h) return null;
+    const hOf = (b: Band) => b[1] - b[0];
+    const tall = hOf(ROOF) + stack.reduce((s, b) => s + hOf(b), 0) + hOf(BEAM) * BEAM_SQUEEZE + hOf(DISC);
+    const top = 6;
+    const room = box.h - top - (box.w < 640 ? 44 : 10);
+    const k = Math.min((box.w * 0.92) / SRC_W, room / tall);
+    const x = (box.w - SRC_W * k) / 2;
+    let y = top + (room - tall * k) / 2;
+    const roofY = y;
+    y += hOf(ROOF) * k;
+    const tops: { y: number; h: number }[] = [];
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const h = hOf(stack[i]) * k;
+      tops[i] = { y, h };
+      y += h;
+    }
+    const beamY = y;
+    y += hOf(BEAM) * BEAM_SQUEEZE * k;
+    return { k, x, floors: tops, roofY, beamY, discY: y };
+  }, [box, stack]);
 
-  // A slow turn until the visitor points at the model.
+  // What the frame shows, read by the drawing loop without restarting it.
+  const live = useRef({ hover, picked, layout, stack, pickedAt: 0 });
   useEffect(() => {
-    paint();
-    const reduce = window.matchMedia(REDUCE).matches;
-    let raf = 0;
-    const tick = () => {
-      if (!reduce && !resting.current && Math.abs(spin.current) > 0.005) {
-        view.current.a += spin.current;
-        paint();
-      }
-      raf = requestAnimationFrame(tick);
+    const prev = live.current.picked;
+    live.current = { ...live.current, hover, picked, layout, stack };
+    if (picked !== null && prev === null) live.current.pickedAt = performance.now();
+  }, [hover, picked, layout, stack]);
+
+  useEffect(() => {
+    const cv = canvasRef.current;
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx || !layout) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(box.w * dpr);
+    cv.height = Math.round(box.h * dpr);
+
+    const media = (): { el: CanvasImageSource; w: number } | null => {
+      const v = videoRef.current;
+      if (!reduce && v && v.readyState >= 2 && v.videoWidth) return { el: v, w: v.videoWidth };
+      const im = imgRef.current;
+      if (im && im.complete && im.naturalWidth) return { el: im, w: im.naturalWidth };
+      return null;
     };
-    raf = requestAnimationFrame(tick);
+
+    const draw = () => {
+      const src = media();
+      const s = live.current;
+      const L = s.layout;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, box.w, box.h);
+      if (!src || !L) return;
+      const m = src.w / SRC_W;
+      const blit = (b: Band, y: number, h: number, alpha = 1, dx = 0, grow = 1) => {
+        if (alpha <= 0.01) return;
+        ctx.globalAlpha = alpha;
+        const w = SRC_W * L.k * grow;
+        ctx.drawImage(src.el, 0, b[0] * m, SRC_W * m, (b[1] - b[0]) * m, L.x - (w - SRC_W * L.k) / 2 + dx, y, w, h * grow);
+      };
+      // While a floor opens: it rises and comes forward, the floors above lift away, the rest fade.
+      const p = s.picked === null ? 0 : Math.min(1, (performance.now() - s.pickedAt) / 520);
+      const e = 1 - Math.pow(1 - p, 3);
+      const unit = L.floors[0]?.h ?? 10;
+      const fade = 1 - 0.75 * e;
+      const above = (f: number) => s.picked !== null && f > s.picked;
+      ctx.globalCompositeOperation = "source-over";
+      blit(DISC, L.discY, (DISC[1] - DISC[0]) * L.k, 1);
+      blit(BEAM, L.beamY, (BEAM[1] - BEAM[0]) * L.k * BEAM_SQUEEZE, s.picked === null ? 1 : 1 - 0.4 * e);
+      const roofLift = s.picked === null ? 0 : -unit * 3 * e;
+      blit(ROOF, L.roofY + roofLift, (ROOF[1] - ROOF[0]) * L.k, s.picked === null ? 1 : fade);
+      s.stack.forEach((b, i) => {
+        const f = i + 1;
+        if (f === s.picked) return;
+        const fl = L.floors[i];
+        blit(b, fl.y + (above(f) ? -unit * 3 * e : 0), fl.h, s.picked === null ? (f < 2 ? 0.75 : 1) : fade);
+      });
+      // The lit floor: its own slice again, added on top, with a bright outline.
+      const lit = s.picked ?? s.hover;
+      if (lit && L.floors[lit - 1]) {
+        const fl = L.floors[lit - 1];
+        const b = s.stack[lit - 1];
+        const lift = s.picked !== null ? -unit * 1.6 * e : 0;
+        const grow = s.picked !== null ? 1 + 0.1 * e : 1;
+        const y = fl.y + lift - (fl.h * (grow - 1)) / 2;
+        if (s.picked !== null) blit(b, y, fl.h, 1, 0, grow);
+        ctx.globalCompositeOperation = "lighter";
+        blit(b, y, fl.h, s.picked !== null ? 0.9 : 0.75, 0, grow);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        const tw = (TOWER[1] - TOWER[0]) * L.k * grow;
+        const tx = L.x + TOWER[0] * L.k - (tw - (TOWER[1] - TOWER[0]) * L.k) / 2;
+        ctx.strokeStyle = "rgb(255 255 255 / 0.95)";
+        ctx.lineWidth = 1.5;
+        ctx.shadowColor = "rgb(104 240 255 / 0.95)";
+        ctx.shadowBlur = 14;
+        ctx.strokeRect(tx, y + 0.75, tw, fl.h * grow - 1.5);
+        ctx.shadowBlur = 0;
+      }
+      ctx.globalAlpha = 1;
+      // Feather the render's edges so the glow around the disc never shows the crop as a box.
+      const fx = FEATHER * L.k;
+      const left = L.x;
+      const right = L.x + SRC_W * L.k;
+      const bottom = L.discY + (DISC[1] - DISC[0]) * L.k;
+      ctx.globalCompositeOperation = "destination-out";
+      const edge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, "rgb(0 0 0 / 1)");
+        g.addColorStop(1, "rgb(0 0 0 / 0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(rx, ry, rw, rh);
+      };
+      edge(left, 0, left + fx, 0, left - 1, 0, fx + 1, box.h);
+      edge(right, 0, right - fx, 0, right - fx, 0, fx + 1, box.h);
+      edge(0, bottom, 0, bottom - fx, 0, bottom - fx, box.w, fx + 1);
+      ctx.globalCompositeOperation = "source-over";
+    };
+
+    let raf = 0;
+    const loop = () => {
+      draw();
+      raf = requestAnimationFrame(loop);
+    };
+    if (reduce) {
+      draw();
+      const im = imgRef.current;
+      im?.addEventListener("load", draw);
+      // Redraw on hover or pick (no loop with reduced motion).
+      const id = window.setInterval(draw, 120);
+      return () => {
+        im?.removeEventListener("load", draw);
+        window.clearInterval(id);
+      };
+    }
+    raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
+  }, [layout, box, reduce]);
+
+  // The still render: shown with reduced motion and until the loop can play.
+  useEffect(() => {
+    const im = new Image();
+    im.decoding = "async";
+    im.src = withBase("/assistant/holo.webp");
+    imgRef.current = im;
   }, []);
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    moved.current = false;
-    let x = e.clientX;
-    let y = e.clientY;
-    const mouse = e.pointerType === "mouse";
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - x;
-      const dy = ev.clientY - y;
-      if (Math.abs(dx) + Math.abs(dy) > 4) moved.current = true;
-      view.current.a += dx * 0.4;
-      if (mouse) view.current.t = Math.min(78, Math.max(40, view.current.t - dy * 0.2));
-      x = ev.clientX;
-      y = ev.clientY;
-      paint();
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      spin.current = 0;
-      // The click that ends a drag must not open a floor; the next one (or Enter) may.
-      window.setTimeout(() => (moved.current = false), 0);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-  };
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (reduce) v.pause();
+    else v.play().catch(() => {});
+  }, [reduce]);
 
   const pick = (f: number) => {
-    if (moved.current || f < 2 || picked !== null) return;
+    if (f < 2 || picked !== null) return;
     onPick(f);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
     const cur = hover ?? Math.max(2, Math.round(floors / 2));
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
-      setHover(Math.min(floors, Math.max(2, cur + (e.key === "ArrowUp" ? 1 : -1))));
-    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const up = e.key === "ArrowUp" || e.key === "ArrowRight";
+      setHover(hover === null ? cur : Math.min(floors, Math.max(2, cur + (up ? 1 : -1))));
+    } else if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
-      spin.current = 0;
-      view.current.a += e.key === "ArrowLeft" ? -15 : 15;
-      paint();
+      setHover(e.key === "Home" ? 2 : floors);
     } else if ((e.key === "Enter" || e.key === " ") && hover) {
       e.preventDefault();
       pick(hover);
     }
   };
 
-  const W = 300 * u;
-  const D = 150 * u;
-  const fh = Math.min(17 * u, (330 * u) / floors);
-  const tall = fh * floors;
   const shown = picked ?? hover;
   const flats = shown ? unitsOn(block, shown) : [];
   const free = flats.filter((f) => f.status === "available").length;
+  const tower = layout ? { left: layout.x + TOWER[0] * layout.k, width: (TOWER[1] - TOWER[0]) * layout.k } : null;
 
   return (
     <div
       ref={rootRef}
-      className="holo absolute inset-0 cursor-grab select-none outline-none [touch-action:pan-y] active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
+      className="holo absolute inset-0 select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
       tabIndex={0}
       role="group"
       aria-roledescription={t("hologram", "ჰოლოგრამა")}
       aria-label={t(
-        `Block ${block.slice(1)}, ${floors} floors. Up and down arrows choose a floor, Enter opens it; left and right turn the block.`,
-        `ბლოკი ${block.slice(1)}, ${floors} სართული. ზემოთ და ქვემოთ ისრებით აირჩიეთ სართული, Enter-ით გახსენით; მარცხნივ და მარჯვნივ ისრებით მოატრიალეთ.`,
+        `Block ${block.slice(1)}, ${floors} floors. Up and down arrows choose a floor, Enter opens it.`,
+        `ბლოკი ${block.slice(1)}, ${floors} სართული. ზემოთ და ქვემოთ ისრებით აირჩიეთ სართული, Enter-ით გახსენით.`,
       )}
-      onPointerDown={onPointerDown}
-      onPointerEnter={() => (resting.current = true)}
-      onPointerLeave={() => {
-        resting.current = false;
-        setHover(null);
-      }}
+      onPointerLeave={() => setHover(null)}
       onKeyDown={onKeyDown}
     >
-      <div aria-hidden className="holo__beam" />
-      <div
-        ref={worldRef}
-        className="holo__world"
-        style={{
-          width: W,
-          height: D,
-          marginLeft: -W / 2,
-          marginTop: -D / 2 + tall * 0.32,
-          transform: "rotateX(var(--t)) rotateZ(var(--a))",
-        }}
+      <div aria-hidden className="holo__glow" />
+      <video
+        ref={videoRef}
+        className="holo__media"
+        muted
+        loop
+        playsInline
+        autoPlay={!reduce}
+        preload="auto"
+        aria-hidden
+        tabIndex={-1}
+        poster={withBase("/assistant/holo.webp")}
       >
-        {/* Emitter on the ground: rings of light under the block. */}
-        <div aria-hidden className="holo__grid" style={{ left: -W * 0.45, top: -D * 1.4, width: W * 1.9, height: W * 1.9 * 1, transform: "translateZ(-2px)" }} />
-        {Array.from({ length: floors }, (_, i) => {
+        <source src={withBase("/assistant/holo-loop.webm")} type="video/webm" />
+        <source src={withBase("/assistant/holo-loop.mp4")} type="video/mp4" />
+      </video>
+      <canvas ref={canvasRef} aria-hidden className="holo__canvas" />
+
+      {/* One hit area per floor over its slice of the render. */}
+      {layout &&
+        tower &&
+        layout.floors.map((fl, i) => {
           const f = i + 1;
-          const on = shown === f;
-          // While a floor opens, the ones above rise away and the rest sink and fade.
-          const lift = picked === null ? 0 : f === picked ? 26 * u : f > picked ? 70 * u : -10 * u;
-          const slide = picked === f ? D * 0.35 : 0;
           return (
             <div
               key={f}
-              className="holo__floor"
-              data-on={on || undefined}
-              data-off={f < 2 || undefined}
-              data-picked={picked === f || undefined}
-              style={{ transform: `translateZ(${i * fh + lift}px) translateY(${slide}px)`, "--fo": picked !== null && picked !== f ? 0.2 : 1 } as React.CSSProperties}
-              onPointerEnter={() => f >= 2 && picked === null && setHover(f)}
+              aria-hidden
+              className={`absolute ${f < 2 ? "cursor-default" : "cursor-pointer"}`}
+              style={{ left: tower.left, width: tower.width, top: fl.y, height: fl.h }}
+              onPointerEnter={() => picked === null && setHover(f >= 2 ? f : null)}
               onClick={() => pick(f)}
-            >
-              <div className="holo__plate" style={{ transform: `translateZ(${fh}px)` }} />
-              <div className="holo__face" style={{ left: 0, top: 0, width: W, height: fh, transformOrigin: "top", transform: "rotateX(90deg)" }} />
-              <div className="holo__face" style={{ left: 0, top: D - fh, width: W, height: fh, transformOrigin: "bottom", transform: "rotateX(-90deg)" }} />
-              <div className="holo__face" style={{ left: 0, top: 0, width: fh, height: D, transformOrigin: "left", transform: "rotateY(-90deg)" }} />
-              <div className="holo__face" style={{ left: W - fh, top: 0, width: fh, height: D, transformOrigin: "right", transform: "rotateY(90deg)" }} />
-            </div>
+            />
           );
         })}
-      </div>
-      <div aria-hidden className="holo__scan" />
 
-      {/* The floor under the finger, named, as on a sales tower card. */}
+      {/* The floor under the finger, named, as on a sales tower card (a line under it on phones). */}
+      <p className="sr-only" aria-live="polite">
+        {shown ? `${t("Floor", "სართული")} ${shown}, ${lang === "ka" ? `${flats.length}-დან ${free} თავისუფალი` : `${free} of ${flats.length} available`}` : ""}
+      </p>
       <div
-        className={`pointer-events-none absolute right-3 top-3 w-[min(220px,44%)] rounded-[16px] border border-[rgb(104_240_255/0.35)] bg-[#06121c]/75 p-3 text-white shadow-[0_0_30px_rgb(104_240_255/0.15)] backdrop-blur transition-opacity duration-300 sm:right-5 sm:top-5 sm:p-4 ${shown ? "opacity-100" : "opacity-0"}`}
-        aria-live="polite"
+        aria-hidden
+        className={`pointer-events-none absolute right-3 top-3 w-[min(220px,44%)] rounded-[16px] border border-[rgb(104_240_255/0.35)] bg-[#06121c]/75 p-3 text-white shadow-[0_0_30px_rgb(104_240_255/0.15)] transition-opacity duration-300 max-sm:hidden sm:right-5 sm:top-5 sm:p-4 ${shown ? "opacity-100" : "opacity-0"}`}
       >
         {shown && (
           <>
@@ -201,12 +366,23 @@ export default function HoloBlock({
               {t("Floor", "სართული")} {shown}
             </p>
             <p className="mt-2 text-[12px] text-white/80 sm:text-[13px]">{lang === "ka" ? `${flats.length}-დან ${free} თავისუფალი` : `${free} of ${flats.length} available`}</p>
-            {picked === null && <p className="mt-2 hidden text-[12px] text-[#8ff4ff] sm:block">{t("Click to open", "დააჭირეთ და გაიხსნება")}</p>}
+            {picked === null && <p className="mt-2 text-[12px] text-[#8ff4ff]">{t("Click to open", "დააჭირეთ და გაიხსნება")}</p>}
           </>
         )}
       </div>
-      <p className="label pointer-events-none absolute bottom-3 left-3 rounded-full bg-[#06121c]/70 px-3 py-1.5 text-[11px] text-[#bdf8ff] ring-1 ring-[rgb(104_240_255/0.3)] sm:bottom-4 sm:left-4 sm:text-[12px]">
-        {t("Point at a floor · drag to turn", "მიიტანეთ სართულზე · დრეგით მოატრიალეთ")}
+      <p
+        aria-hidden
+        className="label pointer-events-none absolute bottom-2 left-1/2 max-w-[calc(100%-16px)] -translate-x-1/2 truncate rounded-full bg-[#06121c]/80 px-3 py-1.5 text-[11px] text-[#bdf8ff] ring-1 ring-[rgb(104_240_255/0.3)] sm:bottom-4 sm:left-4 sm:translate-x-0 sm:text-[12px]"
+      >
+        <span className={shown ? "sm:hidden" : "hidden"}>
+          <b className="font-semibold text-white">
+            {t("Floor", "სართული")} {shown}
+          </b>{" "}
+          · {lang === "ka" ? `${flats.length}-დან ${free} თავისუფალი` : `${free} of ${flats.length} available`}
+        </span>
+        <span className={shown ? "max-sm:hidden" : ""}>
+          {touch ? t("Tap a floor to open it", "შეეხეთ სართულს და გაიხსნება") : t("Point at a floor · click to open", "მიიტანეთ სართულზე · დააჭირეთ და გაიხსნება")}
+        </span>
       </p>
     </div>
   );

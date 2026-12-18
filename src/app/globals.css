@@ -2774,137 +2774,43 @@ body:has(.presentation) .call-fab {
 }
 
 /* ---------- Hologram block on the tablet ---------- */
+/* The Kling render and its loop are drawn, slice by slice, on a canvas; black is empty space, so
+   the canvas is screened onto the tablet. Light follows the site clock: softer by day, a brighter
+   glow by night. */
 .holo {
   --holo: 104 240 255;
   position: relative;
-  perspective: 1500px;
-  animation: holo-flicker 6s steps(1, end) infinite;
 }
 
-@keyframes holo-flicker {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  41% {
-    opacity: 0.86;
-  }
-  42% {
-    opacity: 1;
-  }
-  77% {
-    opacity: 0.93;
-  }
-  78% {
-    opacity: 1;
-  }
-}
-
-.holo__world {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform-style: preserve-3d;
-}
-
-.holo__floor {
+.holo__canvas {
   position: absolute;
   inset: 0;
-  transform-style: preserve-3d;
-  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.holo__face {
-  position: absolute;
-  border: 1px solid rgb(var(--holo) / 0.5);
-  background:
-    repeating-linear-gradient(180deg, rgb(var(--holo) / 0.16) 0 1px, transparent 1px 3px),
-    rgb(var(--holo) / 0.07);
-  box-shadow: inset 0 0 12px rgb(var(--holo) / 0.18);
-  backface-visibility: visible;
-  opacity: var(--fo, 1);
-  transition: background-color 0.25s, border-color 0.25s, box-shadow 0.25s, opacity 0.4s;
-}
-
-.holo__plate {
-  position: absolute;
-  inset: 0;
-  border: 1px solid rgb(var(--holo) / 0.35);
-  background: rgb(var(--holo) / 0.035);
-  opacity: var(--fo, 1);
-  transition: background-color 0.25s, border-color 0.25s, box-shadow 0.25s, opacity 0.4s;
-}
-
-.holo__floor[data-on] .holo__face,
-.holo__floor[data-on] .holo__plate {
-  border-color: rgb(255 255 255 / 0.95);
-  background-color: rgb(var(--holo) / 0.42);
-  box-shadow: inset 0 0 22px rgb(var(--holo) / 0.6), 0 0 26px rgb(var(--holo) / 0.55);
-}
-
-.holo__floor[data-off] .holo__face {
-  border-color: rgb(var(--holo) / 0.22);
-  background-color: rgb(var(--holo) / 0.03);
-}
-
-.holo__floor[data-picked] .holo__face,
-.holo__floor[data-picked] .holo__plate {
-  border-color: #fff;
-  background-color: rgb(var(--holo) / 0.55);
-  box-shadow: inset 0 0 26px rgb(var(--holo) / 0.8), 0 0 40px rgb(var(--holo) / 0.7);
-}
-
-.holo__grid {
-  position: absolute;
-  border-radius: 50%;
-  background:
-    radial-gradient(closest-side, rgb(var(--holo) / 0.28), rgb(var(--holo) / 0.08) 60%, transparent),
-    repeating-radial-gradient(circle, transparent 0 18px, rgb(var(--holo) / 0.25) 18px 19px);
-  -webkit-mask: radial-gradient(closest-side, #000 60%, transparent);
-  mask: radial-gradient(closest-side, #000 60%, transparent);
-}
-
-.holo__beam {
-  position: absolute;
-  left: 50%;
-  bottom: 12%;
-  width: 70%;
-  height: 78%;
-  transform: translateX(-50%);
-  background: linear-gradient(0deg, rgb(104 240 255 / 0.22), transparent 85%);
-  clip-path: polygon(38% 100%, 62% 100%, 100% 0, 0 0);
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  filter: blur(6px);
-  opacity: calc(0.55 + 0.45 * var(--sun-dark, 0));
+  mix-blend-mode: screen;
+  filter: brightness(calc(0.86 + 0.22 * var(--sun-dark, 0))) saturate(calc(0.9 + 0.2 * var(--sun-dark, 0)));
+  transition: filter 0.5s ease;
 }
 
-/* A band of light sweeping down; moved by transform so it never repaints. */
-.holo__scan {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.holo__scan::before {
-  content: "";
+/* The loop plays here only to be drawn on the canvas. */
+.holo__media {
   position: absolute;
   left: 0;
-  right: 0;
   top: 0;
-  height: 30%;
-  background: linear-gradient(180deg, transparent 0%, rgb(104 240 255 / 0.1) 50%, transparent 100%);
-  animation: holo-scan 4.5s linear infinite;
-  will-change: transform;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
 }
 
-@keyframes holo-scan {
-  from {
-    transform: translateY(-110%);
-  }
-  to {
-    transform: translateY(380%);
-  }
+.holo__glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(42% 46% at 50% 52%, rgb(var(--holo) / 0.16), transparent 70%);
+  opacity: calc(0.45 + 0.55 * var(--sun-dark, 0));
+  transition: opacity 0.5s ease;
 }
 
 /* ---------- The visitor's hands holding the tablet ---------- */
@@ -3014,14 +2920,8 @@ body:has(.presentation) .call-fab {
   .tablet[data-state] {
     animation: none;
   }
-  .holo,
-  .holo__scan::before {
-    animation: none;
-  }
-  .holo__scan {
-    display: none;
-  }
-  .holo__floor {
+  .holo__canvas,
+  .holo__glow {
     transition: none;
   }
   .tap-ripple {
