@@ -196,6 +196,11 @@ export const LINES = {
     ka: "SEU ვარკეთილი თბილისის ზღვასთან ახლოსაა. რომელი კორპუსი და რომელი სართული გაინტერესებთ? მიიტანეთ სართულზე და დააჭირეთ, გაჩვენებთ გეგმას.",
     en: "SEU Varketili sits close to the Tbilisi Sea. Which block and which floor interest you? Point at a floor on the model and click it, and I'll show you the plan.",
   },
+  // Handing over the tablet with the block on it (no recording yet: the subtitles carry it).
+  tablet: {
+    ka: "აი, აიღეთ პლანშეტი. ბლოკი ჰოლოგრამად ჩანს: სართულს დააჭირეთ და გაიხსნება. დრეგით მოატრიალებთ, ზემოდანაც შეხედავთ.",
+    en: "Here, take the tablet. The block is on it as a hologram: click a floor and it opens. Drag to turn it, or look at it from above.",
+  },
   floor: {
     ka: "აი, ამ სართულის გეგმა. თავისუფალ ბინაზე დააჭირეთ და დეტალებს გაჩვენებთ.",
     en: "Here is the plan of this floor. Click an available apartment and I'll show you the details.",
@@ -216,6 +221,13 @@ export const LINES = {
  * without one plays the plain greeting clip.
  */
 export const SYNCED_GREETING: Partial<Record<Lang, string>> = { ka: "greet-ka" };
+
+/**
+ * Mariam walking up and holding out the tablet (`public/assistant/<name>.webm|mp4`), played
+ * between the model close-up and the tablet. Until the clip is made (Kling, same identity rules
+ * as every clip of her) the tablet simply rises into view.
+ */
+export const HANDOVER_CLIP: string | null = null;
 
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);
@@ -277,4 +289,7 @@ export const UI = {
   onFloor: { ka: "ბინა სართულზე", en: "Where it is on the floor" },
   delivery: { ka: "ჩაბარება", en: "Delivery" },
   delivered: { ka: "ჩაბარებულია", en: "Delivered" },
+  tablet: { ka: "პლანშეტზე ნახვა", en: "View on the tablet" },
+  returnTablet: { ka: "პლანშეტის დაბრუნება", en: "Hand back the tablet" },
+  building: { ka: "შენობა", en: "Building" },
 } satisfies Record<string, Line>;

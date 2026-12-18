@@ -10,6 +10,7 @@ import { useHref, useLang } from "@/lib/useLang";
 import Icon from "@/components/ui/Icon";
 import SearchPill, { OptionList } from "@/components/search/SearchPill";
 import SunButton from "@/components/ui/SunButton";
+import SunDial from "@/components/ui/SunDial";
 import Sheet from "@/components/ui/Sheet";
 
 // The 3D sun study loads its map only when opened.
@@ -341,7 +342,8 @@ export default function BlockPicker() {
           }
           onMouseLeave={() => setHover(null)}
         >
-          <img fetchPriority="high" src={withBase(sharp && focus ? RENDER_4K : RENDER)} alt={t("SEU Varketili from the air at dusk: five residential blocks", "SEU ვარკეთილი ზემოდან, საღამოს: ხუთი საცხოვრებელი ბლოკი")} className="h-full w-full" />
+          <img fetchPriority="high" src={withBase(sharp && focus ? RENDER_4K : RENDER)} alt={t("SEU Varketili from the air at dusk: five residential blocks", "SEU ვარკეთილი ზემოდან, საღამოს: ხუთი საცხოვრებელი ბლოკი")} className="sun-img h-full w-full" />
+          <span aria-hidden className="sun-tint" />
           {/* Phones: the sky melts into the dark band under the heading instead of a hard edge. */}
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[22%] bg-gradient-to-b from-seu-ink to-transparent lg:hidden" />
           <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" data-cursor="native">
@@ -450,7 +452,8 @@ export default function BlockPicker() {
               "--band": `max(100cqw, min(260cqw, calc((100cqh - 200px) * ${shot.ratio} * 1.05)))`,
             } as React.CSSProperties}
           >
-            <img src={withBase(shot.image)} alt={t(`${focus.name} in the evening`, `${blockNameIn(focus, lang)} საღამოს`)} className="h-full w-full" />
+            <img src={withBase(shot.image)} alt={t(`${focus.name} in the evening`, `${blockNameIn(focus, lang)} საღამოს`)} className="sun-img h-full w-full" />
+            <span aria-hidden className="sun-tint" />
             <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" data-cursor="native">
               {Array.from({ length: focus.floors }, (_, i) => {
                 const floor = i + 1;
@@ -627,6 +630,8 @@ export default function BlockPicker() {
           the trees; its name shows on hover and focus. */}
       <div aria-hidden className="pointer-events-none absolute bottom-0 right-0 z-10 h-[300px] w-[420px] max-w-full bg-[radial-gradient(closest-side_at_78%_78%,rgb(11_16_23/0.88),rgb(11_16_23/0.45)_55%,transparent)]" />
       <SunButton ref={sunButton} label={t("Sun study", "მზის კვლევა")} onClick={() => setSun(true)} className="absolute bottom-8 right-5 z-10 md:bottom-10 md:right-gutter" />
+      {/* The site's time of day, top right across from the way back. */}
+      <SunDial compact className="absolute right-[var(--gutter)] top-[112px] z-10 max-lg:hidden" />
       <Sheet open={filtering} onClose={() => setFiltering(false)} tone="light" title={t("Filters", "ფილტრები")} bodyClassName="mx-auto w-full max-w-[calc(1180px+2*var(--gutter))] px-gutter pb-8">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 [&>div>div]:w-full [&>div>div]:px-0">
           <div>

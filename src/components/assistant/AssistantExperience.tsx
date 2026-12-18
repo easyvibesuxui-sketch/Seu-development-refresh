@@ -6,15 +6,18 @@ import { usePathname } from "next/navigation";
 import { projects, statusIn, withBase } from "@/data/projects";
 import { blockById, unitById, unitsOn, varketiliBlocks } from "@/data/inventory";
 import VOICE from "@/data/voice.json";
-import { ASSISTANT_NAME, FACADES, facadeFloors, facadeLabel, lineId, LINES, MAQUETTE, MODELS, REPLIES, SYNCED_GREETING, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
+import { ASSISTANT_NAME, FACADES, facadeFloors, facadeLabel, HANDOVER_CLIP, lineId, LINES, MAQUETTE, MODELS, REPLIES, SYNCED_GREETING, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
 import { questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
 import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import Select from "@/components/ui/Select";
 import AssistantFloorDrawer from "./AssistantFloorDrawer";
+import AssistantTablet from "./AssistantTablet";
 
-type Scene = "door" | "entry" | "greet" | "showroom" | "zoom" | "block" | "finished";
+type Scene = "door" | "entry" | "greet" | "showroom" | "zoom" | "block" | "handover" | "tablet" | "finished";
+/** What the tablet shows: a block's hologram, an open floor, and a floor to open on arrival. */
+type Tab = { block: string; floor: number | null; open?: number; n: number };
 type Message = { from: "mariam" | "you"; text?: Line; units?: string[]; suggest?: SuggestionId[] };
 type Pick = { block: string; floor: number; unit?: string };
 
@@ -56,6 +59,8 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const chatEnd = useRef<HTMLLIElement>(null);
   const [hover, setHover] = useState<(Pick & { x: number; y: number }) | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
+  const [tab, setTab] = useState<Tab>({ block: "v7", floor: null, n: 0 });
+  const [tabletOut, setTabletOut] = useState(false);
   const [callSent, setCallSent] = useState(false);
   const [formBlock, setFormBlock] = useState("v7");
   const [formFloor, setFormFloor] = useState("8");
@@ -160,13 +165,28 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 
   const varketili = MODELS.find((m) => m.id === "varketili")!;
 
-  const openFloor = useCallback(
-    (p: Pick) => {
-      setPick(p);
+  /**
+   * Mariam hands over the tablet with the block on it (after her clip, once it exists); a floor
+   * asked for on the way opens on the hologram once the tablet is up.
+   */
+  const handTablet = useCallback(
+    (block: string, open?: number) => {
+      setTab((t) => ({ block, floor: null, open, n: t.n + 1 }));
       setHover(null);
-      say(LINES.floor);
+      setTabletOut(false);
+      say(LINES.tablet);
+      setScene(HANDOVER_CLIP && !still.current ? "handover" : "tablet");
     },
     [say],
+  );
+
+  /** A floor from the model, the form or the chat: on the tablet, and its flat in the drawer. */
+  const openFloor = useCallback(
+    (p: Pick) => {
+      handTablet(p.block, p.floor);
+      if (p.unit) window.setTimeout(() => setPick(p), still.current ? 0 : 2200);
+    },
+    [handTablet],
   );
 
   /** A floor (and maybe one of its apartments) on the Varketili model, flying there first if needed. */
@@ -174,7 +194,11 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     setFormBlock(p.block);
     setFormFloor(String(p.floor));
     if (window.innerWidth < 768) setChatOpen(false);
-    if (scene === "block") openFloor(p);
+    if (scene === "tablet") {
+      setTab((t) => ({ ...t, block: p.block, floor: p.floor, open: undefined }));
+      say(LINES.floor);
+      if (p.unit) setPick(p);
+    } else if (scene === "block") openFloor(p);
     else {
       goToModel(varketili);
       window.setTimeout(() => openFloor(p), still.current ? 0 : 2100);
@@ -276,12 +300,51 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     setOffer(undefined);
     setModel(null);
     setPick(null);
+    setTabletOut(false);
     setScene("showroom");
     say(LINES.showroom);
   };
 
+  // Handing the tablet back: it drops out of view and the model close-up returns.
+  const returnTablet = useCallback(() => {
+    setPick(null);
+    setTabletOut(true);
+    window.setTimeout(
+      () => {
+        setTabletOut(false);
+        setScene("block");
+        say(LINES.varketili);
+      },
+      still.current ? 0 : 480,
+    );
+  }, [say]);
+
+  // On the tablet, Escape steps back: from a floor to the block, from the block to the model.
+  const pickOpen = pick !== null;
+  useEffect(() => {
+    if (scene !== "tablet") return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || pickOpen || chatOpen) return;
+      if (tab.floor !== null) setTab((t) => ({ ...t, floor: null, open: undefined }));
+      else returnTablet();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [scene, tab.floor, pickOpen, chatOpen, returnTablet]);
+
   const toGreet = useCallback(() => setScene("greet"), []);
   const toShowroom = useCallback(() => setScene("showroom"), []);
+  const toTablet = useCallback(() => setScene("tablet"), []);
+  const onTabBlock = useCallback((block: string) => setTab((t) => ({ ...t, block, floor: null, open: undefined })), []);
+  const onTabFloor = useCallback(
+    (floor: number | null) => {
+      setTab((t) => ({ ...t, floor, open: undefined }));
+      if (floor !== null) say(LINES.floor);
+    },
+    [say],
+  );
+  const onTabUnit = useCallback((u: { id: string; block: string; floor: number }) => setPick({ block: u.block, floor: u.floor, unit: u.id }), []);
+  const onTablet = scene === "tablet" || scene === "handover";
   const closeDrawer = useCallback(() => setPick(null), []);
 
   const inShowroom = scene === "greet" || scene === "showroom" || scene === "zoom" || scene === "finished";
@@ -483,6 +546,35 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         </div>
       )}
 
+      {/* First person with the tablet: the showroom softly out of focus behind it. */}
+      {onTablet && (
+        <div className="absolute inset-0" aria-hidden>
+          <img src={withBase("/assistant/showroom.jpg")} alt="" className="backdrop-blur-scene sun-img absolute inset-0 h-full w-full object-cover" />
+          <span className="sun-tint" />
+          <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_60%_55%,transparent_30%,rgb(11_16_23/0.7))]" />
+        </div>
+      )}
+      {scene === "handover" && HANDOVER_CLIP && (
+        <div className="absolute inset-0">
+          <Clip name={HANDOVER_CLIP} onEnd={toTablet} />
+        </div>
+      )}
+      {scene === "tablet" && (
+        <div className="tablet-dock absolute inset-x-0 top-[64px] flex justify-center md:inset-y-0 md:left-[340px] md:right-4 md:top-0 md:items-center md:pb-4 md:pt-20">
+          <AssistantTablet
+            key={tab.n}
+            lang={lang}
+            block={tab.block}
+            floor={tab.floor}
+            autoOpen={tab.open}
+            leaving={tabletOut}
+            onBlock={onTabBlock}
+            onFloor={onTabFloor}
+            onUnit={onTabUnit}
+          />
+        </div>
+      )}
+
       {/* Top bar: back to the gate, logo, language. */}
       <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 p-4 md:p-8">
         <Link href={localize("/", lang)} className="btn btn-glass btn-sm [--ctl-h:54px]">
@@ -524,7 +616,11 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 
       {/* Mariam's words and the choices; the same panel in every scene after the door. */}
       {scene !== "door" && scene !== "entry" && (
-        <section aria-live="polite" className="glass glass-dark absolute bottom-4 left-4 right-4 z-20 max-h-[48svh] overflow-y-auto rounded-[22px] p-4 md:bottom-8 md:left-8 md:right-auto md:max-h-none md:w-[min(560px,46vw)] md:p-5" data-lenis-prevent>
+        <section
+          aria-live="polite"
+          className={`glass glass-dark absolute bottom-4 left-4 right-4 z-20 overflow-y-auto rounded-[22px] p-4 md:bottom-8 md:left-8 md:right-auto md:max-h-none md:p-5 ${onTablet ? "max-h-[30svh] md:w-[292px]" : "max-h-[48svh] md:w-[min(560px,46vw)]"}`}
+          data-lenis-prevent
+        >
           <div className="flex items-start gap-4">
             <img src={withBase("/media/assistant-loop.jpg")} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover ring-2 ring-white/30" />
             <div className="min-w-0">
@@ -540,8 +636,22 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
             </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            {scene === "block" || scene === "finished" ? (
+            {onTablet ? (
               <>
+                <button type="button" onClick={returnTablet} className="btn btn-glass btn-sm shrink-0">
+                  <Icon name="arrow" size={14} className="rotate-180" /> {t(UI.returnTablet)}
+                </button>
+                <button type="button" aria-expanded={chatOpen} aria-controls="assistant-chat" onClick={() => setChatOpen((o) => !o)} className="inline-flex min-h-11 items-center gap-2 rounded-full px-2 text-[13px] font-semibold text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">
+                  <Icon name="chat" size={14} /> {t(UI.chat)}
+                </button>
+              </>
+            ) : scene === "block" || scene === "finished" ? (
+              <>
+                {scene === "block" && (
+                  <button type="button" onClick={() => handTablet(formBlock)} className="btn btn-primary btn-sm shrink-0">
+                    {t(UI.tablet)}
+                  </button>
+                )}
                 {scene === "finished" && (
                   <button type="button" onClick={() => setFilmEnded((e) => !e)} className="btn btn-primary btn-sm shrink-0">
                     <Icon name="reset" size={14} /> {t(UI.replay)}
@@ -608,7 +718,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
             aria-expanded={chatOpen}
             aria-controls="assistant-chat"
             onClick={() => setChatOpen((o) => !o)}
-            className="btn btn-light btn-sm absolute left-4 top-20 z-30 md:bottom-8 md:left-auto md:right-8 md:top-auto"
+            className={`btn btn-light btn-sm absolute left-4 top-20 z-30 md:bottom-8 md:left-auto md:right-8 md:top-auto ${onTablet ? "hidden" : ""}`}
           >
             <Icon name="chat" size={16} /> {t(UI.chat)}
           </button>

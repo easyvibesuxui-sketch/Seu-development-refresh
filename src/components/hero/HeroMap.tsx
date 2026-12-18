@@ -6,6 +6,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
 import { distanceKm, highlights, mappedProjects, nameIn, statusIn, withBase, type MappedProject } from "@/data/projects";
 import { useHref, useLang } from "@/lib/useLang";
+import { useSunLight } from "@/lib/sunClock";
+import SunDial from "@/components/ui/SunDial";
 import { INTRO_EVENT, introStarted, markMapReady } from "@/lib/intro";
 import { createMapStyle, mapLocale, projectTowers, seuColor } from "./mapStyle";
 import { createTraffic } from "./traffic";
@@ -43,6 +45,7 @@ export default function HeroMap() {
   const [landed, setLanded] = useState(false);
   const lang = useLang();
   const t = (en: string, ka: string) => (lang === "ka" ? ka : en);
+  const light = useSunLight();
   const router = useRouter();
   const h = useHref();
   // A project's pin opens its page; read through a ref so the map is not rebuilt on every render.
@@ -128,6 +131,10 @@ export default function HeroMap() {
         keyboard: false,
       });
       mapRef.current = map;
+      // The site's time of day dims the city at night; markers come later, so they stay on top.
+      const tint = document.createElement("div");
+      tint.className = "sun-tint";
+      map.getCanvasContainer().appendChild(tint);
 
       // Drag rotates the camera around the active project, so its pin never leaves the view.
       const canvas = map.getCanvasContainer();
@@ -275,6 +282,19 @@ export default function HeroMap() {
     };
   }, [goToProject, lang]);
 
+  // The buildings take their light from the site's sun.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const up = light.altitude > 0.5;
+    map.setLight({
+      anchor: "map",
+      position: [1.5, light.azimuth, Math.min(88, Math.max(4, 90 - light.altitude))],
+      color: light.warm > 0.4 ? "#ffd9b0" : "#fff8ee",
+      intensity: up ? 0.25 + 0.3 * Math.sin(light.altitude * (Math.PI / 180)) : 0.12,
+    });
+  }, [light.azimuth, light.altitude, light.warm, ready]);
+
   // Landmarks only accompany their own project, never the city overview.
   useEffect(() => {
     rootRef.current?.querySelectorAll<HTMLElement>(`.${styles.highlightPin}`).forEach((el) => {
@@ -349,6 +369,7 @@ export default function HeroMap() {
       </div>
 
       <FilterPanel className={styles.filter} />
+      <SunDial compact className="absolute right-[var(--gutter)] top-[104px] z-[3] max-md:left-1/2 max-md:right-auto max-md:top-[88px] max-md:w-[min(300px,calc(100%-40px))] max-md:-translate-x-1/2" />
 
       <a href="#about" className={styles.scrollHint} aria-label={t("Scroll to About company", "კომპანიის შესახებ")}>
         <svg width="14" height="16" viewBox="0 0 14 16" fill="none" aria-hidden>

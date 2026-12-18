@@ -14,6 +14,7 @@ import RequestCallModal from "@/components/ui/RequestCallModal";
 import { Benefits } from "@/components/project/ProjectDetails";
 import Icon, { type IconName } from "@/components/ui/Icon";
 import SunButton from "@/components/ui/SunButton";
+import SunDial from "@/components/ui/SunDial";
 import FloorPlanSheet from "./FloorPlanSheet";
 import ApartmentPlan from "./ApartmentPlan";
 import Compass from "./Compass";
@@ -251,6 +252,7 @@ export default function ApartmentView({ unit }: { unit: Unit }) {
               />
             ) : (
               <>
+                {tab !== "Plan" && <span aria-hidden className="sun-tint" />}
                 <Compass label={t("North arrow", "ჩრდილოეთის ისარი")} className="absolute right-5 top-4 z-10 max-sm:hidden" />
                 {tab === "Plan" ? (
                   <div data-tab-img className="absolute inset-x-3 bottom-[76px] top-16 md:inset-x-8">
@@ -281,10 +283,12 @@ export default function ApartmentView({ unit }: { unit: Unit }) {
                     {t("Dimensions", "ზომები")}
                   </button>
                 )}
+                {tab !== "Plan" && <SunDial compact className="absolute bottom-6 left-1/2 z-10 w-[min(300px,calc(100%-170px))] -translate-x-1/2 max-sm:hidden" />}
                 <SunButton label={t("Sun study", "მზის კვლევა")} onClick={() => setSun(true)} className="absolute bottom-5 right-5 z-10" />
               </>
             )}
           </div>
+          {tab !== "Plan" && tab !== "Tour" && <SunDial compact className="mx-auto mt-3 sm:hidden" />}
           <p className="mt-3 text-[12px] text-seu-muted">{t("Layout images are illustrative for this concept.", "განლაგების სურათები საილუსტრაციოა.")}</p>
         </div>
       </section>

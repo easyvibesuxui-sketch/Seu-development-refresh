@@ -8,13 +8,17 @@ import { withBase } from "@/data/projects";
 import { bedroomsIn, unitStatusIn, type Unit } from "@/data/inventory";
 import { useHref, useLang } from "@/lib/useLang";
 import Icon from "@/components/ui/Icon";
+import SunDial from "@/components/ui/SunDial";
 import { UNIT_SHAPES, centre } from "@/data/floorplan";
+import { useSunLight } from "@/lib/sunClock";
 
 /*
  * 3D floor: the Kling cutaway of the top floor (public/images/floor-cutaway.jpg) opens the
  * view, then the same render, straightened onto the plan grid (public/images/floor-3d.webp,
  * 2:1 like floor-plan.jpg), becomes a slab the visitor turns through 360° by dragging.
  * UNIT_SHAPES line up with it, so each flat is picked straight on the slab.
+ * The site's clock lights it: sunlight falls from the sun's side, the slab's shadow swings
+ * with it, and at night the flats light up. "Top view" tips it flat into a plan.
  */
 const PHOTO = "/images/floor-cutaway.jpg";
 const SLAB = "/images/floor-3d.webp";
@@ -24,12 +28,29 @@ const PHOTO_RATIO = 2000 / 1116;
 // The slab in the cutaway photo: share of the photo's width, and centre height.
 const PHOTO_SLAB = { w: 0.84, cy: 0.433 };
 const ZOOM = 1.12;
+// Reduced motion: view changes jump instead of easing (and never crawl on a slow renderer).
+const ease = (seconds: number) => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : seconds);
 // Where the slab sits inside the plate image, in percent (the rest is transparent).
 const EDGE = { left: 1.2, top: 2.5, right: 0.7, bottom: 7.5 };
 
 type View = { a: number; t: number; s: number; y: number };
 
-export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<Unit["status"], string> }) {
+export default function Floor3D({
+  units,
+  fill,
+  onOpen,
+  fit = false,
+  sun = true,
+}: {
+  units: Unit[];
+  fill: Record<Unit["status"], string>;
+  /** Open a flat here instead of going to its page (the assistant's tablet). */
+  onOpen?: (u: Unit) => void;
+  /** Fill the parent's height instead of keeping the stage's own proportions. */
+  fit?: boolean;
+  /** Show the time-of-day bar on the stage. */
+  sun?: boolean;
+}) {
   const lang = useLang();
   const h = useHref();
   const router = useRouter();
@@ -44,6 +65,8 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
   const resting = useRef(false); // pointer over the stage: hold the idle turn so flats are easy to pick
   const [hover, setHover] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [top, setTop] = useState(false);
+  const light = useSunLight();
 
   const paint = () => {
     const el = stageRef.current;
@@ -135,6 +158,9 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       if (performance.now() - last > 80) spin.current = 0;
+      // The click that ends a drag is swallowed (onClickCapture); clear the flag right after it so
+      // the next click (Top view, Reset view, a flat) works.
+      window.setTimeout(() => (moved.current = false), 0);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -151,7 +177,7 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
     gsap.to(view.current, {
       a: view.current.a + s[0],
       t: Math.min(68, Math.max(0, view.current.t + s[1])),
-      duration: 0.3,
+      duration: ease(0.3),
       ease: "power2.out",
       onUpdate: paint,
     });
@@ -160,15 +186,39 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
   const reset = () => {
     touched.current = true;
     spin.current = 0;
+    setTop(false);
     const r = rest();
     const target = r.a + Math.round((view.current.a - r.a) / 360) * 360;
-    gsap.to(view.current, { ...r, a: target, duration: 0.9, ease: "power3.inOut", onUpdate: paint });
+    gsap.to(view.current, { ...r, a: target, duration: ease(0.9), ease: "power3.inOut", onUpdate: paint });
+  };
+
+  // Top view: the slab tips flat under the camera, keeping its turn; again goes back.
+  const toggleTop = () => {
+    touched.current = true;
+    spin.current = 0;
+    const next = !top;
+    setTop(next);
+    gsap.to(view.current, { t: next ? 0 : rest().t, s: next ? rest().s * 0.92 : rest().s, y: next ? 0 : rest().y, duration: ease(0.9), ease: "power3.inOut", onUpdate: paint });
   };
 
   const open = (u: Unit) => {
     if (moved.current || u.status === "sold") return;
-    router.push(h(`/apartments/${u.id}/`));
+    if (onOpen) onOpen(u);
+    else router.push(h(`/apartments/${u.id}/`));
   };
+
+  // Sunlight: brighter on the sun's side of the slab (north is up on the plan), the shadow
+  // thrown the other way, longer as the sun drops.
+  const up = light.altitude > 0;
+  const reach = up ? Math.min(9, 2.2 / Math.tan(Math.max(8, light.altitude) * (Math.PI / 180))) : 0;
+  const shadowShift = `translate(${(-Math.sin(light.azimuth * (Math.PI / 180)) * reach).toFixed(2)}%, ${(Math.cos(light.azimuth * (Math.PI / 180)) * reach * 2).toFixed(2)}%)`;
+  const sunSide = up
+    ? `linear-gradient(${light.azimuth.toFixed(0)}deg, rgb(10 16 30 / ${(0.22 * (1 - light.dark)).toFixed(2)}) 0%, transparent 48%, rgb(255 ${light.warm > 0.4 ? 200 : 238} ${light.warm > 0.4 ? 150 : 205} / ${(0.3 * (1 - light.dark)).toFixed(2)}) 100%)`
+    : "none";
+  const pools = units.map((u) => {
+    const [cx, cy] = centre(UNIT_SHAPES[u.slot]);
+    return `radial-gradient(ellipse 9% 16% at ${cx}% ${cy}%, rgb(255 196 120 / 0.75), rgb(255 160 80 / 0.25) 55%, transparent)`;
+  });
 
   const side = "absolute [backface-visibility:hidden]";
   // A face of the tower: slab edge, then terracotta with window bands, fading as it falls away.
@@ -176,7 +226,7 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
     `linear-gradient(${down}, rgb(246 241 232 / .96) 0 7%, transparent 7%), repeating-linear-gradient(${across}, transparent 0 9px, rgb(17 25 35 / .45) 9px 14px), linear-gradient(${down}, #a5583b 7%, rgb(140 72 46 / .5) 50%, transparent 92%)`;
 
   return (
-    <div className="relative mx-auto w-full max-w-[1080px]">
+    <div className={fit ? "relative h-full w-full" : "relative mx-auto w-full max-w-[1080px]"}>
       <div
         ref={stageRef}
         tabIndex={0}
@@ -193,7 +243,7 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
             e.stopPropagation();
           }
         }}
-        className="relative aspect-[4/3] w-full sm:aspect-[2000/1116] cursor-grab select-none overflow-hidden rounded-[20px] bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10 [touch-action:pan-y] active:cursor-grabbing"
+        className={`relative w-full ${fit ? "h-full" : "aspect-[4/3] sm:aspect-[2000/1116]"} cursor-grab select-none overflow-hidden rounded-[20px] bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10 [touch-action:pan-y] active:cursor-grabbing`}
         style={{ perspective: "1700px" }}
       >
         <img
@@ -201,7 +251,7 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
           src={withBase(PHOTO)}
           alt=""
           draggable={false}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+          className="sun-img pointer-events-none absolute inset-0 h-full w-full object-cover"
           style={{ transformOrigin: "50% 43%" }}
         />
         <div
@@ -218,13 +268,20 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
             className="absolute"
             style={{ left: `${EDGE.left}%`, right: `${EDGE.right}%`, top: `${EDGE.top}%`, bottom: `${EDGE.bottom}%`, transformStyle: "preserve-3d" }}
           >
-            <div className="absolute inset-0 rounded-[6px] bg-black/50 blur-2xl" style={{ transform: "translateZ(calc(var(--d) * -1)) scale(1.05)" }} />
+            <div className="absolute inset-0 rounded-[6px] bg-black/50 blur-2xl" style={{ transform: `translateZ(calc(var(--d) * -1)) ${shadowShift} scale(1.05)`, transition: "transform .5s ease" }} />
             <div className={`${side} left-0 top-full h-[var(--d)] w-full origin-top`} style={{ transform: "rotateX(-90deg)", background: facade("to bottom", "to right") }} />
             <div className={`${side} bottom-full left-0 h-[var(--d)] w-full origin-bottom`} style={{ transform: "rotateX(90deg)", background: facade("to top", "to right") }} />
             <div className={`${side} right-full top-0 h-full w-[var(--d)] origin-right`} style={{ transform: "rotateY(-90deg)", background: facade("to left", "to bottom") }} />
             <div className={`${side} left-full top-0 h-full w-[var(--d)] origin-left`} style={{ transform: "rotateY(90deg)", background: facade("to right", "to bottom") }} />
           </div>
-          <img src={withBase(SLAB)} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full" />
+          <img src={withBase(SLAB)} alt="" draggable={false} className="sun-img pointer-events-none absolute inset-0 h-full w-full" />
+          {/* Sunlight from the sun's side, and the flats' lights after dark. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute"
+            style={{ left: `${EDGE.left}%`, right: `${EDGE.right}%`, top: `${EDGE.top}%`, bottom: `${EDGE.bottom}%`, background: sunSide, mixBlendMode: "soft-light" }}
+          />
+          <div aria-hidden className="sun-glow" style={{ background: pools.join(", ") }} />
           <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
             {units.map((u) => (
               <polygon
@@ -278,6 +335,19 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
                     <span role="img" aria-label={name} onPointerEnter={() => setHover(u.id)} onPointerLeave={() => setHover(null)} className="block cursor-not-allowed">
                       {pill}
                     </span>
+                  ) : onOpen ? (
+                    <button
+                      type="button"
+                      aria-label={name}
+                      onClick={() => open(u)}
+                      onPointerEnter={() => setHover(u.id)}
+                      onPointerLeave={() => setHover(null)}
+                      onFocus={() => setHover(u.id)}
+                      onBlur={() => setHover(null)}
+                      className="block rounded-full"
+                    >
+                      {pill}
+                    </button>
                   ) : (
                     <Link
                       href={h(`/apartments/${u.id}/`)}
@@ -308,20 +378,33 @@ export default function Floor3D({ units, fill }: { units: Unit[]; fill: Record<U
         <div
           className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3 transition-opacity duration-300 sm:p-4 ${live ? "opacity-100" : "opacity-0"}`}
         >
-          <span className="label flex items-center gap-2 rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md">
+          <span className={`label flex items-center gap-2 rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md ${sun ? "max-lg:hidden" : ""}`}>
             <Icon name="reset" size={14} className="-scale-x-100" />
             {t("Drag to turn", "გაწიეთ და გადაატრიალეთ")}
           </span>
-          <button
-            type="button"
-            onClick={reset}
-            onPointerDown={(e) => e.stopPropagation()}
-            className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink"
-          >
-            {t("Reset view", "საწყისი ხედი")}
-          </button>
+          {sun && <SunDial compact className="pointer-events-auto mx-auto max-md:hidden" />}
+          <span className="flex gap-2">
+            <button
+              type="button"
+              aria-pressed={top}
+              onClick={toggleTop}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink aria-pressed:bg-seu-paper aria-pressed:text-seu-ink"
+            >
+              {t("Top view", "ზემოდან")}
+            </button>
+            <button
+              type="button"
+              onClick={reset}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink"
+            >
+              {t("Reset view", "საწყისი ხედი")}
+            </button>
+          </span>
         </div>
       </div>
+      {sun && <SunDial compact className="mx-auto mt-3 md:hidden" />}
     </div>
   );
 }

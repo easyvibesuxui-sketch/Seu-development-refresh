@@ -9,6 +9,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { mappedProjects, withBase } from "@/data/projects";
 import { createMapStyle, mapLocale, projectTowers, seuColor } from "@/components/hero/mapStyle";
 import { atMinutes, clock, sunPosition, sunTimes } from "@/lib/sun";
+import { setSunClock, sunToNow, useSunClock } from "@/lib/sunClock";
 import { useLang } from "@/lib/useLang";
 
 /*
@@ -52,11 +53,10 @@ function hull(points: Pt[]): Pt[] {
 export default function SunStudy({ onClose, variant = "full", place }: { onClose: () => void; variant?: "full" | "sheet"; place?: string }) {
   const site = mappedProjects[0];
   const [lng, lat] = site.coords;
-  const now = new Date();
-  const local = new Date(now.valueOf() + UTC_OFFSET * 3_600_000);
-  const year = local.getUTCFullYear();
-  const [doy, setDoy] = useState(() => Math.floor((local.valueOf() - Date.UTC(year, 0, 1)) / 86_400_000));
-  const [minutes, setMinutes] = useState(() => local.getUTCHours() * 60 + local.getUTCMinutes());
+  // The site's one clock (lib/sunClock): what is set here holds on every page, and back.
+  const { year, doy, minutes } = useSunClock();
+  const setDoy = (d: number) => setSunClock({ doy: d });
+  const setMinutes = (m: number | ((m: number) => number)) => setSunClock((s) => ({ minutes: typeof m === "function" ? m(s.minutes) : m }));
   const [playing, setPlaying] = useState(false);
   // Date, play and the figures live behind the settings button.
   const [more, setMore] = useState(false);
@@ -340,12 +340,12 @@ export default function SunStudy({ onClose, variant = "full", place }: { onClose
   useEffect(() => {
     if (!playing) return;
     const id = window.setInterval(() => {
-      setMinutes((m) => {
+      setSunClock(({ minutes: m }) => {
         if (m >= span.hi) {
           setPlaying(false);
-          return span.hi;
+          return { minutes: span.hi };
         }
-        return Math.min(span.hi, Math.max(span.lo, m) + 4);
+        return { minutes: Math.min(span.hi, Math.max(span.lo, m) + 4) };
       });
     }, 60);
     return () => window.clearInterval(id);
@@ -353,11 +353,7 @@ export default function SunStudy({ onClose, variant = "full", place }: { onClose
 
   const dateText = `${day.getUTCDate()} ${(lang === "ka" ? MONTHS_KA : MONTHS)[day.getUTCMonth()]} ${year}`;
   const daylight = times.set - times.rise;
-  const toNow = () => {
-    const l = new Date(Date.now() + UTC_OFFSET * 3_600_000);
-    setDoy(Math.floor((l.valueOf() - Date.UTC(year, 0, 1)) / 86_400_000));
-    setMinutes(l.getUTCHours() * 60 + l.getUTCMinutes());
-  };
+  const toNow = sunToNow;
 
   const pct = (m: number) => ((m - span.lo) / (span.hi - span.lo)) * 100;
   const marks: { icon: IconName; at: number; label: [string, string] }[] = [

@@ -51,6 +51,8 @@ Critical: Mariam is one person in every frame.
 | showroom  | `assistant/showroom.jpg` with model hotspots     | Click a model, quick replies, chat panel    |
 | zoom      | showroom zooms into the model (→ close-up)       | —                                           |
 | block     | `assistant/maquette-varketili.jpg`, floor bands  | Point at a floor, or pick block + floor     |
+| handover  | `HANDOVER_CLIP` (Mariam holds out the tablet)    | — (skipped while the clip does not exist)   |
+| tablet    | live tablet over the blurred showroom            | Hologram block, open a floor, flats, sun    |
 | finished  | showroom zoomed on Green Yard / Vasilisko        | Show me Varketili, back to the showroom     |
 | drawer    | `AssistantFloorDrawer`: floor plan → apartment   | Open a flat, request a call (inline form)   |
 
@@ -83,6 +85,50 @@ have no recording; the subtitles carry them.
 
 To plug in an AI, implement `ChatEngine.reply` with a request to a server that returns a
 `ChatReply` and pass it as `<AssistantExperience engine={...} />`; nothing else changes.
+
+## The tablet (Varketili)
+
+On the model close-up, "View on the tablet", a floor band, the block/floor form or a chat
+answer that names a floor all call `handTablet(block, floor?)`: Mariam hands the visitor a
+tablet (`AssistantTablet.tsx`) and the scene turns first person, the showroom blurred behind it.
+
+- **Handover clip.** `HANDOVER_CLIP` in `src/data/assistant.ts` names the clip of Mariam walking
+  up and holding out the tablet. It is `null` until the clip is made (Kling image-to-video, first
+  frame Mariam in the showroom, last frame two hands holding a tablet with a clean screen, same
+  identity rules as above, checked frame by frame). While it is `null` the tablet rises into view
+  with a CSS animation.
+- **Hologram.** `HoloBlock.tsx`: the block as a stack of cyan floors (CSS 3D, scanline faces, an
+  emitter of rings), turning slowly. Pointing at a floor lights it and names it with its free
+  flats; a click lifts it out of the stack and opens it. Drag turns the stack (and tips it with a
+  mouse). Keyboard: up/down pick a floor, Enter opens it, left/right turn it.
+- **Open floor.** The tablet shows `Floor3D` for that floor: drag turns it 360°, "Top view" tips
+  it flat, flats open the apartment in the drawer as before. A floor switcher and "Building" step
+  back; Escape steps back one level (drawer → floor → building → hand the tablet back).
+- **Hand instead of the cursor** (`HandCursor.tsx`, drawing in `hands.tsx`). With a mouse, over
+  the tablet the pointer is hidden and a right hand follows with its fingertip on the spot: it
+  dips and rings the screen on press, trails and leans while dragging, and slides away when the
+  pointer leaves the tablet. Touch screens get no hand, only a ripple and a fingertip flash where
+  the screen was touched. Reduced motion: no lag, no lean, no flicker. The hand is a layered SVG
+  for now; generated hand sprites can replace `PointingHand` later (same skin and sleeve as the
+  hands in the handover clip).
+- **Performance.** The tablet screen is opaque, so controls on it drop `backdrop-filter`
+  (re-blurring under a moving hologram every frame costs a lot on weak GPUs), and the scan line
+  moves by `transform`, not `background-position`.
+
+## Time of day (whole site)
+
+`src/lib/sunClock.ts` holds one time of day for every visual view: the home map, the project
+sun study, the block's 3D floor, the apartment stage and the assistant's tablet. It starts at
+"now" in Tbilisi, is saved in `localStorage` (`seu-sun`, falls back to now after six hours) and
+syncs across tabs. It writes `--sun-dark` (0 day … 1 night), `--sun-warm` (low sun) and
+`--sun-az` on `<html>`.
+
+- The control is `ui/SunDial.tsx`: a glass bar with the sun at one end and the moon at the
+  other, the clock above the thumb (compact on phones). Maps (`HeroMap`, `SunStudy`) move their
+  sun light and shadows with it.
+- Pictures follow it with CSS for now: `.sun-img` (exposure and tint), `.sun-tint` (night blue
+  and low-sun warmth) and `.sun-glow` (warm window light at night). Day, dusk and night renders
+  made from the existing images can replace the grade later.
 
 ## Finished projects
 

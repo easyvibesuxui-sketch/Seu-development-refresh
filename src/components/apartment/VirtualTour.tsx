@@ -391,6 +391,13 @@ export function TourModel({ view, alt, current, onPick }: { view: "3d" | "2d"; a
       <div data-tab-img className="relative aspect-[4/3]" style={{ width: "min(100cqw, calc(100cqh * 4 / 3))" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img loading="lazy" decoding="async" src={withBase(view === "3d" ? "/tour/dollhouse.jpg" : "/tour/plan.jpg")} alt={alt} className="absolute inset-0 h-full w-full" />
+        {/* The site's time of day: dusk and night over the model, and the rooms' lights on after dark. */}
+        <span aria-hidden className="sun-tint" />
+        <span
+          aria-hidden
+          className="sun-glow"
+          style={{ background: TOUR.map((s) => { const [x, y] = view === "3d" ? s.doll : s.plan; return `radial-gradient(ellipse 13% 15% at ${x * 100}% ${y * 100}%, rgb(255 196 120 / 0.7), rgb(255 160 80 / 0.2) 55%, transparent)`; }).join(", ") }}
+        />
         <ul aria-label={t("Rooms: open the tour", "ოთახები: ტურის გახსნა")}>
           {TOUR.map((s) => {
             const [x, y] = view === "3d" ? s.doll : s.plan;
