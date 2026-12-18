@@ -2633,6 +2633,23 @@ body:has(.presentation) .call-fab {
   mix-blend-mode: soft-light;
 }
 
+/* Sun study over the apartment model: rooms a touch in shade, sun patches through the windows. */
+.sun-light {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sun-light--shade {
+  mix-blend-mode: multiply;
+}
+
+.sun-light--sun {
+  mix-blend-mode: screen;
+}
+
 /* Lights on inside at night: warm pools laid over a render (positions given inline). */
 .sun-glow {
   position: absolute;

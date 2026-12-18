@@ -7,6 +7,7 @@ import { FLOOR_FINISHES, TOUR, tourStop, WALL_COLOURS, type TourLink, type TourP
 import { useLang } from "@/lib/useLang";
 import Icon from "@/components/ui/Icon";
 import Sheet from "@/components/ui/Sheet";
+import SunLight from "./SunLight";
 
 const reducedQuery = "(prefers-reduced-motion: reduce)";
 const subscribeReduced = (cb: () => void) => {
@@ -391,7 +392,9 @@ export function TourModel({ view, alt, current, onPick }: { view: "3d" | "2d"; a
       <div data-tab-img className="relative aspect-[4/3]" style={{ width: "min(100cqw, calc(100cqh * 4 / 3))" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img loading="lazy" decoding="async" src={withBase(view === "3d" ? "/tour/dollhouse.jpg" : "/tour/plan.jpg")} alt={alt} className="absolute inset-0 h-full w-full" />
-        {/* The site's time of day: dusk and night over the model, and the rooms' lights on after dark. */}
+        {/* The site's time of day: sunlight through the windows by day (a real sun study), dusk and
+            night over the model, and the rooms' lights on after dark. */}
+        <SunLight view={view} />
         <span aria-hidden className="sun-tint" />
         <span
           aria-hidden

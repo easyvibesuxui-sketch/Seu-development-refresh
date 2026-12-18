@@ -19,6 +19,7 @@ import FloorPlanSheet from "./FloorPlanSheet";
 import ApartmentPlan from "./ApartmentPlan";
 import Compass from "./Compass";
 import VirtualTour, { TourModel } from "./VirtualTour";
+import { SunHours } from "./SunLight";
 
 // The sun study brings MapLibre; load it only when asked for.
 const SunStudy = dynamic(() => import("@/components/project/SunStudy"), { ssr: false });
@@ -253,7 +254,7 @@ export default function ApartmentView({ unit }: { unit: Unit }) {
             ) : (
               <>
                 {tab !== "Plan" && <span aria-hidden className="sun-tint" />}
-                <Compass label={t("North arrow", "ჩრდილოეთის ისარი")} className="absolute right-5 top-4 z-10 max-sm:hidden" />
+                <Compass label={tab === "Plan" ? t("North arrow", "ჩრდილოეთის ისარი") : t("North arrow and the sun's direction", "ჩრდილოეთის ისარი და მზის მიმართულება")} sun={tab !== "Plan"} className="absolute right-5 top-4 z-10 max-sm:hidden" />
                 {tab === "Plan" ? (
                   <div data-tab-img className="absolute inset-x-3 bottom-[76px] top-16 md:inset-x-8">
                     <ApartmentPlan unit={unit} dims={dims} alt={t(`Apartment ${unit.number}, floor plan`, `ბინა ${unit.number}, გეგმა`)} />
@@ -289,6 +290,7 @@ export default function ApartmentView({ unit }: { unit: Unit }) {
             )}
           </div>
           {tab !== "Plan" && tab !== "Tour" && <SunDial compact className="mx-auto mt-3 sm:hidden" />}
+          {tab !== "Plan" && tab !== "Tour" && <SunHours className="mt-3" />}
           <p className="mt-3 text-[12px] text-seu-muted">{t("Layout images are illustrative for this concept.", "განლაგების სურათები საილუსტრაციოა.")}</p>
         </div>
       </section>
