@@ -402,11 +402,11 @@ export function TourModel({ view, alt, current, onPick }: { view: "3d" | "2d"; a
           {TOUR.map((s) => {
             const [x, y] = view === "3d" ? s.doll : s.plan;
             return (
-              <li key={s.id} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>
+              <li key={s.id} className="absolute -translate-x-1/2 -translate-y-1/2 hover:z-10 focus-within:z-10" style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>
                 <button
                   type="button"
                   onClick={() => onPick(s.id)}
-                  className="tour-dot"
+                  className={`tour-dot${x > 0.62 ? " tour-dot--left" : ""}`}
                   aria-current={s.id === current ? "location" : undefined}
                   aria-label={t(`${s.name[0]}: open the tour here`, `${s.name[1]}: ტურის გახსნა აქ`)}
                 >
