@@ -4,6 +4,9 @@
  * between. Outlines per slot measured on public/images/floor-plan.jpg, in percent.
  */
 export const PLAN = "/images/floor-plan.jpg";
+/** The assistant's drawer: the same plan redrawn furnished by Kling Image 4.0 from PLAN (oak floors,
+ * tiled baths, furniture). Walls kept in place, so UNIT_SHAPES line up on it unchanged. */
+export const PLAN_FURNISHED = "/images/floor-plan-assistant.jpg";
 export const PLAN_RATIO = 2400 / 1200;
 export const UNIT_SHAPES: number[][][] = [
   [[2.3, 5], [13.9, 5], [13.9, 44.5], [2.3, 44.5]],

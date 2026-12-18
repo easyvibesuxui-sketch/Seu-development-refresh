@@ -7,8 +7,7 @@ import Floor3D from "@/components/project/Floor3D";
 import SunDial from "@/components/ui/SunDial";
 import Icon from "@/components/ui/Icon";
 import HoloBlock from "./HoloBlock";
-import HandCursor from "./HandCursor";
-import { HoldingHand } from "./hands";
+import HoldingHands from "./HoldingHands";
 
 const fill: Record<Unit["status"], string> = {
   available: "var(--seu-available)",
@@ -17,8 +16,8 @@ const fill: Record<Unit["status"], string> = {
 };
 
 /*
- * The tablet Mariam hands over, seen first person: held in the left hand, the right hand (the
- * mouse) working its screen. On it the block stands as a hologram; a floor clicked there lifts
+ * The tablet Mariam hands over, seen first person: held in both hands, pressed with their thumbs
+ * (the mouse pointer stays as it is). On it the block stands as a hologram; a floor clicked there lifts
  * out and opens as the 3D cutaway, which turns by drag and tips into a top view; a flat opens
  * in the assistant's drawer. The time-of-day bar along the bottom is the site's own.
  */
@@ -84,7 +83,7 @@ export default function AssistantTablet({
         <span aria-hidden className="tablet__camera" />
         <div
           ref={screenRef}
-          className="tablet__screen hand-zone grid grid-rows-[auto_minmax(0,1fr)_auto]"
+          className="tablet__screen grid grid-rows-[auto_minmax(0,1fr)_auto]"
           data-cursor="native"
           role="region"
           aria-label={lang === "ka" ? "პლანშეტი" : "Tablet"}
@@ -158,10 +157,9 @@ export default function AssistantTablet({
             <SunDial compact lang={lang} />
           </div>
         </div>
+        {/* Both hands hold it; the thumb of the nearer one presses the screen. */}
+        <HoldingHands zone={screenRef} />
       </div>
-      {/* The left hand holding the tablet; the right one is the mouse. */}
-      <HoldingHand className="pointer-events-none absolute -bottom-[16%] -left-[9%] z-10 w-[22%] max-md:hidden" />
-      <HandCursor zone={screenRef} />
     </div>
   );
 }

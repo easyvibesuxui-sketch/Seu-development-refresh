@@ -223,11 +223,15 @@ export const LINES = {
 export const SYNCED_GREETING: Partial<Record<Lang, string>> = { ka: "greet-ka" };
 
 /**
- * Mariam walking up and holding out the tablet (`public/assistant/<name>.webm|mp4`), played
- * between the model close-up and the tablet. Until the clip is made (Kling, same identity rules
- * as every clip of her) the tablet simply rises into view.
+ * Mariam walking up and handing over the tablet (`public/assistant/<name>.webm|mp4`, Kling 3.0,
+ * her element, first frame her in the showroom, last frame the visitor's hands holding it),
+ * played between the model close-up and the tablet. One daylight clip, graded by the site clock
+ * for evening and night. Null skips it and the tablet simply rises into view.
  */
-export const HANDOVER_CLIP: string | null = null;
+export const HANDOVER_CLIP: string | null = "handover";
+
+/** The showroom behind the tablet, the clip's last frame without the tablet, per time of day. */
+export const TABLET_BACKDROP = { day: "/assistant/tablet-bg-day.jpg", dusk: "/assistant/tablet-bg-dusk.jpg", night: "/assistant/tablet-bg-night.jpg" } as const;
 
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);
@@ -285,6 +289,8 @@ export const UI = {
   newTab: { ka: "(იხსნება ახალ ჩანართში)", en: "(opens in a new tab)" },
   layout: { ka: "განლაგების ხედი", en: "Layout view" },
   planTab: { ka: "გეგმა", en: "Plan" },
+  tourTab: { ka: "ტური", en: "Tour" },
+  virtualTour: { ka: "ვირტუალური ტური", en: "Virtual tour" },
   north: { ka: "ჩრდილოეთის ისარი", en: "North arrow" },
   onFloor: { ka: "ბინა სართულზე", en: "Where it is on the floor" },
   delivery: { ka: "ჩაბარება", en: "Delivery" },

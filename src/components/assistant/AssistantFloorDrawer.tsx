@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { withBase } from "@/data/projects";
 import { blockById, unitById, unitsOn, type Unit } from "@/data/inventory";
-import { PLAN, PLAN_RATIO, UNIT_SHAPES, centre } from "@/data/floorplan";
+import { PLAN_FURNISHED as PLAN, PLAN_RATIO, UNIT_SHAPES, centre } from "@/data/floorplan";
+import { FLOOR_FINISHES, WALL_COLOURS, type TourPlace } from "@/data/tour";
 import { ROOM, STATUS, UI, VIEW, type Lang } from "@/data/assistant";
 import Sheet from "@/components/ui/Sheet";
 import Icon, { type IconName } from "@/components/ui/Icon";
 import Compass from "@/components/apartment/Compass";
+import VirtualTour from "@/components/apartment/VirtualTour";
 
 const fill: Record<Unit["status"], string> = {
   available: "var(--seu-available)",
@@ -46,7 +48,16 @@ export default function AssistantFloorDrawer({
   const [unit, setUnit] = useState<Unit | null>(null);
   const [calling, setCalling] = useState(false);
   const [sent, setSent] = useState(false);
-  const [view, setView] = useState<"3D" | "2D" | "plan">("3D");
+  const [view, setView] = useState<"3D" | "2D" | "plan" | "tour">("3D");
+  // The virtual tour of the apartment profile, with its own room and colours for this drawer.
+  const [tourAt, setTourAt] = useState<TourPlace>("hall");
+  const [wall, setWall] = useState(WALL_COLOURS[0].id);
+  const [floorFinish, setFloorFinish] = useState(FLOOR_FINISHES[0].id);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const openTour = () => {
+    setView("tour");
+    stageRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
   const t = (l: { ka: string; en: string }) => l[lang];
 
   // A new floor starts on its plan, or on the apartment the chat asked for.
@@ -178,14 +189,35 @@ export default function AssistantFloorDrawer({
               <Icon name="clock" size={18} className="text-seu-accent-hi" /> {t(UI.delivery)}: <span className="text-seu-fg">{block?.status === "delivered" ? t(UI.delivered) : block?.delivery}</span>
             </span>
           </div>
-          <div className="relative mt-5 aspect-[4/3.3] overflow-hidden rounded-[18px] bg-seu-paper">
+          <div ref={stageRef} className={`relative mt-5 aspect-[4/3.3] scroll-mt-4 overflow-hidden rounded-[18px] bg-seu-paper ${view === "tour" ? "max-sm:aspect-[4/5]" : ""}`}>
             <div className="vars-light absolute left-3 top-3 z-10 flex gap-2" role="tablist" aria-label={t(UI.layout)}>
-              {(["3D", "2D", "plan"] as const).map((v) => (
-                <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} className="chip ctl-sm rounded-full px-4">
-                  {v === "plan" ? t(UI.planTab) : v}
+              {(["3D", "2D", "plan", "tour"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === v}
+                  aria-label={v === "tour" ? t(UI.virtualTour) : undefined}
+                  onClick={() => setView(v)}
+                  className={`chip ctl-sm rounded-full px-4 ${v === "tour" && view !== v ? "bg-white/80 backdrop-blur" : ""}`}
+                >
+                  {v === "tour" && <Icon name="walk" size={15} />}
+                  {v === "plan" ? t(UI.planTab) : v === "tour" ? t(UI.tourTab) : v}
                 </button>
               ))}
             </div>
+            {view === "tour" ? (
+              <VirtualTour
+                label={t(UI.virtualTour) + ` · ${t(UI.apartment)} ${unit.number}`}
+                start={tourAt}
+                onPlace={setTourAt}
+                colour={wall}
+                onColour={setWall}
+                floor={floorFinish}
+                onFloor={setFloorFinish}
+              />
+            ) : (
+            <>
             <Compass label={t(UI.north)} className="absolute right-3 top-2 z-10" />
             <div className="absolute inset-0 grid place-items-center p-10 pt-14">
               {/* The same sample apartment as the virtual tour on the apartment profile. */}
@@ -197,6 +229,8 @@ export default function AssistantFloorDrawer({
                 <img src={withBase("/images/apartment-plan.png")} alt={`${t(UI.apartment)} ${unit.number}, ${t(UI.floorPlan)}`} className="max-h-full w-[75%] object-contain" />
               )}
             </div>
+            </>
+            )}
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <p className="label flex items-center gap-2 text-[12px] uppercase tracking-[0.14em]">
@@ -235,6 +269,11 @@ export default function AssistantFloorDrawer({
               {!calling && !sent && (
                 <button type="button" onClick={() => setCalling(true)} className="btn btn-primary">
                   <Icon name="phone" size={16} /> {t(UI.send)}
+                </button>
+              )}
+              {view !== "tour" && (
+                <button type="button" onClick={openTour} className="btn">
+                  <Icon name="walk" size={16} /> {t(UI.virtualTour)}
                 </button>
               )}
               <a href={withBase(`/assistant/presentation/?id=${unit.id}&lang=${lang}`)} target="_blank" rel="noreferrer" className="btn">

@@ -2867,45 +2867,68 @@ body:has(.presentation) .call-fab {
   }
 }
 
-/* ---------- The visitor's hand over the tablet ---------- */
-@media (pointer: fine) {
-  .hand-zone[data-hand="on"],
-  .hand-zone[data-hand="on"] * {
-    cursor: none !important;
+/* ---------- The visitor's hands holding the tablet ---------- */
+/* Placed from the Kling render (shares of the tablet width), scaled about the grip so the thumb
+   stays on the tablet's edge. Hidden on phones: the portrait tablet is pressed by a real finger. */
+.grip {
+  --s: 0.64;
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  user-select: none;
+  transform: scale(var(--s));
+}
+
+.grip--left {
+  left: -60.32%;
+  top: calc(100% - 0.467 * var(--tablet-w));
+  width: 67.66%;
+  aspect-ratio: 1 / 1.1384;
+  transform-origin: 89% 22%;
+}
+
+.grip--right {
+  left: 90.74%;
+  top: calc(100% - 0.3915 * var(--tablet-w));
+  width: 67.77%;
+  aspect-ratio: 1 / 1.0251;
+  transform-origin: 14% 18%;
+}
+
+@media (max-width: 767px) {
+  .grip {
+    display: none;
   }
 }
 
-.hand {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 70;
-  width: 150px;
-  pointer-events: none;
-  will-change: transform;
-  transition: opacity 0.25s ease;
-}
-
-.hand__img {
-  display: block;
+.grip__img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  transform-origin: 14% 6%;
-  filter: drop-shadow(14px 20px 14px rgb(0 0 0 / 0.45));
-  transition: transform 0.16s ease, filter 0.16s ease;
+  height: 100%;
+  filter: drop-shadow(0 18px 24px rgb(0 0 0 / 0.45));
+  transition: opacity 0.12s ease, transform 0.14s ease;
 }
 
-.hand[data-press] .hand__img {
-  transform: scale(0.93) translateY(4px) rotate(-2deg);
-  filter: drop-shadow(4px 6px 5px rgb(0 0 0 / 0.55));
-}
-
-.hand[data-out] {
+.grip__img--press {
   opacity: 0;
 }
 
-.hand[data-out] .hand__img {
-  transform: translate(40px, 70px) rotate(8deg);
-  transition: transform 0.35s ease;
+/* The thumb presses: the pressing render shows, and the hand rolls a touch towards the screen. */
+.grip[data-press] .grip__img--press {
+  opacity: 1;
+}
+
+.grip[data-press] .grip__img:not(.grip__img--press) {
+  opacity: 0;
+}
+
+.grip--left[data-press] .grip__img {
+  transform: translate(1.2%, 0.8%) rotate(2deg);
+}
+
+.grip--right[data-press] .grip__img {
+  transform: translate(-1.2%, 0.8%) rotate(-2deg);
 }
 
 .tap-ripple {
@@ -2963,6 +2986,11 @@ body:has(.presentation) .call-fab {
   }
   .tap-ripple {
     animation-duration: 0.01s;
+  }
+  .grip__img,
+  .grip[data-press] .grip__img {
+    transition: none;
+    transform: none;
   }
 }
 }

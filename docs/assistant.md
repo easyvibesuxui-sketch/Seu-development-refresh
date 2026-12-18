@@ -92,11 +92,14 @@ On the model close-up, "View on the tablet", a floor band, the block/floor form 
 answer that names a floor all call `handTablet(block, floor?)`: Mariam hands the visitor a
 tablet (`AssistantTablet.tsx`) and the scene turns first person, the showroom blurred behind it.
 
-- **Handover clip.** `HANDOVER_CLIP` in `src/data/assistant.ts` names the clip of Mariam walking
-  up and holding out the tablet. It is `null` until the clip is made (Kling image-to-video, first
-  frame Mariam in the showroom, last frame two hands holding a tablet with a clean screen, same
-  identity rules as above, checked frame by frame). While it is `null` the tablet rises into view
-  with a CSS animation.
+- **Handover clip.** `HANDOVER_CLIP` in `src/data/assistant.ts` = `handover`
+  (`public/assistant/handover.webm|mp4`, Kling 3.0 image-to-video with Mariam's element, 5 s, no
+  audio): first frame Mariam in the showroom holding the tablet, last frame the visitor's two hands
+  holding it, thumbs on the edge (face checked frame by frame, AIL-188). It is one daylight clip;
+  `sun-img` + `sun-tint` grade it for evening and night by the site clock. Reduced motion skips it
+  and the tablet rises into view with the CSS animation. Behind the tablet the clip's last frame
+  without the tablet (`TABLET_BACKDROP`, Kling Image 4.0 day / dusk / night versions) crossfades
+  with the site clock's phase.
 - **Hologram.** `HoloBlock.tsx`: the block as a stack of cyan floors (CSS 3D, scanline faces, an
   emitter of rings), turning slowly. Pointing at a floor lights it and names it with its free
   flats; a click lifts it out of the stack and opens it. Drag turns the stack (and tips it with a
@@ -104,13 +107,20 @@ tablet (`AssistantTablet.tsx`) and the scene turns first person, the showroom bl
 - **Open floor.** The tablet shows `Floor3D` for that floor: drag turns it 360°, "Top view" tips
   it flat, flats open the apartment in the drawer as before. A floor switcher and "Building" step
   back; Escape steps back one level (drawer → floor → building → hand the tablet back).
-- **Hand instead of the cursor** (`HandCursor.tsx`, drawing in `hands.tsx`). With a mouse, over
-  the tablet the pointer is hidden and a right hand follows with its fingertip on the spot: it
-  dips and rings the screen on press, trails and leans while dragging, and slides away when the
-  pointer leaves the tablet. Touch screens get no hand, only a ripple and a fingertip flash where
-  the screen was touched. Reduced motion: no lag, no lean, no flicker. The hand is a layered SVG
-  for now; generated hand sprites can replace `PointingHand` later (same skin and sleeve as the
-  hands in the handover clip).
+- **Holding hands, thumb press** (`HoldingHands.tsx`). Owner rule: no free finger moving over the
+  tablet; the screen is pressed by the thumb of the hand that holds it. Both hands (cut from Kling
+  Image 4.0 renders of the clip's last frame, green keyed, `public/assistant/hand-{left,right}-
+  {rest,press}.webp`) hold the tablet's sides; the mouse pointer stays native. A press on the left
+  half of the screen swaps the left hand to its pressing render and rolls it slightly inwards, the
+  right half the right hand; the screen rings at the pressed spot. Placement comes from the render
+  (shares of the tablet width, `.grip--left/right` in globals.css, `--s` scales about the grip).
+  Phones (portrait tablet) show no hands: the real finger presses, with the ring only.
+  Reduced motion: the thumb swaps without the roll.
+- **Floor plan and virtual tour in the drawer.** `AssistantFloorDrawer` uses `PLAN_FURNISHED`
+  (`public/images/floor-plan-assistant.jpg`, Kling Image 4.0 redraw of `floor-plan.jpg`: oak floors,
+  tiled baths, furniture, walls unchanged, so `UNIT_SHAPES` line up as before; other pages keep
+  `PLAN`). A flat's stage has a fourth tab, Tour, plus a "Virtual tour" action: the apartment
+  profile's `VirtualTour` (same sample apartment, rooms, wall colours and floor finishes).
 - **Performance.** The tablet screen is opaque, so controls on it drop `backdrop-filter`
   (re-blurring under a moving hologram every frame costs a lot on weak GPUs), and the scan line
   moves by `transform`, not `background-position`.

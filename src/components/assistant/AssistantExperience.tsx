@@ -6,9 +6,10 @@ import { usePathname } from "next/navigation";
 import { projects, statusIn, withBase } from "@/data/projects";
 import { blockById, unitById, unitsOn, varketiliBlocks } from "@/data/inventory";
 import VOICE from "@/data/voice.json";
-import { ASSISTANT_NAME, FACADES, facadeFloors, facadeLabel, HANDOVER_CLIP, lineId, LINES, MAQUETTE, MODELS, REPLIES, SYNCED_GREETING, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
+import { ASSISTANT_NAME, FACADES, facadeFloors, facadeLabel, HANDOVER_CLIP, lineId, TABLET_BACKDROP, LINES, MAQUETTE, MODELS, REPLIES, SYNCED_GREETING, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
 import { questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
+import { useSunLight } from "@/lib/sunClock";
 import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import Select from "@/components/ui/Select";
@@ -68,6 +69,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const [soundOn, setSoundOn] = useState(true);
   const [speaking, setSpeaking] = useState(false);
   const [said, setSaid] = useState(0);
+  const { phase } = useSunLight();
   const voice = useRef<HTMLAudioElement | null>(null);
   const still = useRef(false);
   const t = (l: Line) => l[lang];
@@ -546,17 +548,26 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         </div>
       )}
 
-      {/* First person with the tablet: the showroom softly out of focus behind it. */}
+      {/* First person with the tablet: the showroom (Mariam behind it, the clip's last frame)
+          softly out of focus, in its day, evening or night light by the site clock. */}
       {onTablet && (
         <div className="absolute inset-0" aria-hidden>
-          <img src={withBase("/assistant/showroom.jpg")} alt="" className="backdrop-blur-scene sun-img absolute inset-0 h-full w-full object-cover" />
-          <span className="sun-tint" />
+          {(["day", "dusk", "night"] as const).map((p) => (
+            <img
+              key={p}
+              src={withBase(TABLET_BACKDROP[p])}
+              alt=""
+              className="backdrop-blur-scene absolute inset-0 h-full w-full object-cover transition-opacity duration-700 max-md:object-[42%_50%]"
+              style={{ opacity: phase === p ? 1 : 0 }}
+            />
+          ))}
           <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_60%_55%,transparent_30%,rgb(11_16_23/0.7))]" />
         </div>
       )}
       {scene === "handover" && HANDOVER_CLIP && (
         <div className="absolute inset-0">
-          <Clip name={HANDOVER_CLIP} onEnd={toTablet} />
+          <Clip name={HANDOVER_CLIP} onEnd={toTablet} className="sun-img max-md:object-[42%_50%]" />
+          <span className="sun-tint" aria-hidden />
         </div>
       )}
       {scene === "tablet" && (
@@ -825,13 +836,13 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 }
 
 /** A one-off clip over the showroom frame (walk-in, greeting). Missing or blocked: skip it. */
-function Clip({ name, onEnd }: { name: string; onEnd: () => void }) {
+function Clip({ name, onEnd, className = "" }: { name: string; onEnd: () => void; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     ref.current?.play().catch(() => onEnd());
   }, [onEnd]);
   return (
-    <video ref={ref} muted playsInline preload="auto" onEnded={onEnd} aria-hidden className="absolute inset-0 h-full w-full object-cover">
+    <video ref={ref} muted playsInline preload="auto" onEnded={onEnd} aria-hidden className={`absolute inset-0 h-full w-full object-cover ${className}`}>
       <source src={withBase(`/assistant/${name}.webm`)} type="video/webm" />
       <source src={withBase(`/assistant/${name}.mp4`)} type="video/mp4" onError={onEnd} />
     </video>
