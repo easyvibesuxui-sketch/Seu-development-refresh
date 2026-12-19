@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { blockById, unitsOn, varketiliBlocks, type Unit } from "@/data/inventory";
 import { UI, type Lang } from "@/data/assistant";
-import Floor3D from "@/components/project/Floor3D";
+import Floor3D, { HOLO_HANDOFF, slabWidth } from "@/components/project/Floor3D";
 import SunDial from "@/components/ui/SunDial";
 import Icon from "@/components/ui/Icon";
 import HoloBlock from "./HoloBlock";
@@ -17,10 +17,17 @@ const fill: Record<Unit["status"], string> = {
 
 /*
  * The tablet Mariam hands over, seen first person: held in both hands, pressed with their thumbs
- * (the mouse pointer stays as it is). On it the block stands as a hologram; a floor clicked there lifts
- * out and opens as the 3D cutaway, which turns by drag and tips into a top view; a flat opens
- * in the assistant's drawer. The time-of-day bar along the bottom is the site's own.
+ * (the mouse pointer stays as it is). On it the block stands as a hologram; a floor opened there
+ * (a click, the floor list, the chat) plays as one shot: the floor glides to the middle as the
+ * block clears, turns solid and tips back into the 3D plan, which turns by drag and tips into a
+ * top view; going back plays it in reverse. A flat opens in the assistant's drawer. The
+ * time-of-day bar along the bottom is the site's own.
  */
+/** How long the hologram stays up after a floor opens (it hands over at HOLO_HANDOFF), and how long the plan stays after going back. */
+const LIFT_MS = HOLO_HANDOFF * 1000 + 500;
+const DROP_MS = 650;
+/** The plan's inset on the screen (inset-2 / sm:inset-x-4), for the width the hologram floor grows to. */
+const planWidth = (boxW: number) => slabWidth(boxW - (window.matchMedia("(min-width: 640px)").matches ? 32 : 16));
 export default function AssistantTablet({
   lang,
   block,
@@ -45,30 +52,49 @@ export default function AssistantTablet({
 }) {
   const t = (l: { ka: string; en: string }) => l[lang];
   const screenRef = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState<number | null>(null);
   const b = blockById(block);
   const floors = b?.floors ?? 12;
 
-  // A floor picked on the hologram lifts out first, then opens.
-  const openFromHolo = (f: number) => {
+  // The screen trails `floor` by one transition: a floor opening keeps the hologram up while it
+  // lifts out (lift), a floor closing keeps the plan while it folds back (drop).
+  const [lift, setLift] = useState<number | null>(null);
+  const [drop, setDrop] = useState<number | null>(null);
+  const [was, setWas] = useState(floor);
+  // Each opening gets its own plan, so one reopened mid-fold starts its shot afresh.
+  const [opens, setOpens] = useState(0);
+  if (was !== floor) {
+    setWas(floor);
+    if (was === null && floor !== null) {
+      setDrop(null);
+      setLift(floor);
+      setOpens((n) => n + 1);
+    } else if (was !== null && floor === null) {
+      setLift(null);
+      setDrop(was);
+    }
+  }
+  useEffect(() => {
+    if (lift === null) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setPicked(f);
-    window.setTimeout(
-      () => {
-        setPicked(null);
-        onFloor(f);
-      },
-      reduce ? 0 : 750,
-    );
-  };
+    const id = window.setTimeout(() => setLift(null), reduce ? 0 : LIFT_MS);
+    return () => window.clearTimeout(id);
+  }, [lift]);
+  useEffect(() => {
+    if (drop === null) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const id = window.setTimeout(() => setDrop(null), reduce ? 0 : DROP_MS);
+    return () => window.clearTimeout(id);
+  }, [drop]);
+  const holo = floor === null || lift !== null;
+  const plan = floor ?? drop;
 
-  // Asked for a floor on the way (the model, the form, the chat): open it once the tablet is up.
+  // Asked for a floor on the way (the model, the form, the chat): open it once the hologram is on.
   const first = useRef(autoOpen);
   useEffect(() => {
     const f = first.current;
     if (!f) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const id = window.setTimeout(() => openFromHolo(f), reduce ? 0 : 1300);
+    const id = window.setTimeout(() => onFloor(f), reduce ? 0 : 2100);
     return () => window.clearTimeout(id);
     // Once per handover (the tablet is keyed by it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,18 +165,19 @@ export default function AssistantTablet({
             </div>
           </header>
 
-          {/* The block as a hologram, or the open floor. */}
+          {/* The open floor, and over it the block as a hologram; both are up while one becomes the other. */}
           <div className="relative min-h-0">
-            {floor === null ? (
-              <HoloBlock key={block} block={block} floors={floors} lang={lang} picked={picked} onPick={openFromHolo} />
-            ) : (
-              <div key={`${block}-${floor}`} className="absolute inset-2 sm:inset-x-4 sm:inset-y-2">
-                <Floor3D units={flats} fill={fill} onOpen={onUnit} fit sun={false} />
-                <p className="label pointer-events-none absolute left-3 top-3 rounded-full bg-seu-ink/70 px-3 py-1.5 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md">
+            {plan !== null && (
+              <div key={`${block}-${opens}`} className="absolute inset-2 sm:inset-x-4 sm:inset-y-2">
+                <Floor3D units={unitsOn(block, plan)} fill={fill} onOpen={onUnit} fit sun={false} bare intro="holo" leaving={floor === null} />
+                <p
+                  className={`label pointer-events-none absolute left-3 top-3 rounded-full bg-seu-ink/70 px-3 py-1.5 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-opacity duration-500 ${floor !== null && lift === null ? "opacity-100" : "opacity-0"}`}
+                >
                   {lang === "ka" ? `${flats.length}-დან ${free} თავისუფალი` : `${free} of ${flats.length} available`}
                 </p>
               </div>
             )}
+            {holo && <HoloBlock key={block} block={block} floors={floors} lang={lang} picked={lift} onPick={onFloor} planWidth={planWidth} />}
           </div>
 
           <div className="relative z-20 flex justify-center px-3 pb-3 pt-1 sm:pb-4">

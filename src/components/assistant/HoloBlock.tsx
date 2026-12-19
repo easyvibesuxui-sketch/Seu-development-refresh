@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { unitsOn } from "@/data/inventory";
 import { withBase } from "@/data/projects";
 import type { Lang } from "@/data/assistant";
+import { HOLO_HANDOFF } from "@/components/project/Floor3D";
 
 /*
  * The block as a hologram on the tablet, made with Kling: one render of the Varketili tower as
@@ -11,9 +12,11 @@ import type { Lang } from "@/data/assistant";
  * (holo-loop.webm|mp4: the light shimmers, a scan band climbs, the rings pulse). The render has
  * twelve floors above the ground floor; every block is built from its own horizontal slices
  * (roof, the balcony floors, the floors with fins, the ground floor, the emitter) so the stack
- * on screen always has the block's real floor count. Pointing at a floor lights its slice and
- * names it; a click (or Enter) lifts that slice out and the tablet opens the floor. The arrow
- * keys walk the floors. Reduced motion shows the still render.
+ * on screen always has the block's real floor count. It powers on like a projector: the disc,
+ * the beam, then the floors bottom up. Pointing at a floor lights its slice and names it; a click
+ * (or Enter) glides that slice to the middle of the screen as the rest clears, and it becomes
+ * the floor's 3D plan (Floor3D's "holo" intro takes over in the same spot). The arrow keys walk
+ * the floors. Reduced motion shows the still render, no power-on.
  */
 const REDUCE = "(prefers-reduced-motion: reduce)";
 
@@ -85,19 +88,33 @@ type Layout = {
   discY: number;
 };
 
+/** Power-on, in seconds: the disc, then the beam, then the floors bottom up, the roof last. */
+const ON_DISC = 0.35;
+const ON_BEAM: [start: number, length: number] = [0.2, 0.35];
+const ON_FLOORS: [start: number, spread: number, each: number] = [0.45, 0.85, 0.2];
+/** A pick, in ms: the floor glides to the middle of the screen as the rest clears, then hands over. */
+const LIFT = 800;
+const HAND_AT = HOLO_HANDOFF * 1000;
+const HAND = 450;
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const inOut = (v: number) => (v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2);
+
 export default function HoloBlock({
   block,
   floors,
   lang,
   picked,
   onPick,
+  planWidth,
 }: {
   block: string;
   floors: number;
   lang: Lang;
-  /** A floor being opened: it lifts out while the rest steps back. */
+  /** A floor being opened: it glides to the middle while the rest clears, and becomes the plan. */
   picked: number | null;
   onPick: (floor: number) => void;
+  /** How wide the opened floor's plan arrives on a screen this wide, so the floor grows to it. */
+  planWidth: (boxW: number) => number;
 }) {
   const t = (en: string, ka: string) => (lang === "ka" ? ka : en);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -143,12 +160,12 @@ export default function HoloBlock({
   }, [box, stack]);
 
   // What the frame shows, read by the drawing loop without restarting it.
-  const live = useRef({ hover, picked, layout, stack, pickedAt: 0 });
+  const live = useRef({ hover, picked, layout, stack, pickedAt: 0, bornAt: 0, planWidth });
   useEffect(() => {
     const prev = live.current.picked;
-    live.current = { ...live.current, hover, picked, layout, stack };
+    live.current = { ...live.current, hover, picked, layout, stack, planWidth };
     if (picked !== null && prev === null) live.current.pickedAt = performance.now();
-  }, [hover, picked, layout, stack]);
+  }, [hover, picked, layout, stack, planWidth]);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -173,45 +190,65 @@ export default function HoloBlock({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, box.w, box.h);
       if (!src || !L) return;
+      const now = performance.now();
+      // The power-on starts with the first frame there is something to show.
+      if (!s.bornAt) s.bornAt = now;
+      const age = reduce ? 99 : (now - s.bornAt) / 1000;
+      const n = s.stack.length;
+      const on = (j: number) => clamp01((age - (ON_FLOORS[0] + (j / (n + 1)) * ON_FLOORS[1])) / ON_FLOORS[2]);
       const m = src.w / SRC_W;
       const blit = (b: Band, y: number, h: number, alpha = 1, dx = 0, grow = 1) => {
         if (alpha <= 0.01) return;
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = Math.min(1, alpha);
         const w = SRC_W * L.k * grow;
         ctx.drawImage(src.el, 0, b[0] * m, SRC_W * m, (b[1] - b[0]) * m, L.x - (w - SRC_W * L.k) / 2 + dx, y, w, h * grow);
       };
-      // While a floor opens: it rises and comes forward, the floors above lift away, the rest fade.
-      const p = s.picked === null ? 0 : Math.min(1, (performance.now() - s.pickedAt) / 520);
-      const e = 1 - Math.pow(1 - p, 3);
+      // A floor coming on carries a bright edge of light for a moment.
+      const flare = (b: Band, y: number, h: number, a: number) => {
+        if (a <= 0 || a >= 1) return;
+        ctx.globalCompositeOperation = "lighter";
+        blit(b, y, h, 3.2 * a * (1 - a));
+        ctx.globalCompositeOperation = "source-over";
+      };
+      // A pick: the floor glides to the middle of the screen and grows to the plan's width while
+      // the rest clears (floors above drift up, those below sink), then fades as the plan takes over.
+      const since = s.picked === null || reduce ? 0 : now - s.pickedAt;
+      const e = s.picked === null ? 0 : reduce ? 1 : inOut(clamp01(since / LIFT));
+      const rest = 1 - e;
+      const bandA = s.picked === null || reduce ? 1 : 1 - clamp01((since - HAND_AT) / HAND);
       const unit = L.floors[0]?.h ?? 10;
-      const fade = 1 - 0.75 * e;
-      const above = (f: number) => s.picked !== null && f > s.picked;
+      const drift = (f: number) => (s.picked === null ? 0 : f > s.picked ? -unit * 3 * e : unit * 2 * e);
       ctx.globalCompositeOperation = "source-over";
-      blit(DISC, L.discY, (DISC[1] - DISC[0]) * L.k, 1);
-      blit(BEAM, L.beamY, (BEAM[1] - BEAM[0]) * L.k * BEAM_SQUEEZE, s.picked === null ? 1 : 1 - 0.4 * e);
-      const roofLift = s.picked === null ? 0 : -unit * 3 * e;
-      blit(ROOF, L.roofY + roofLift, (ROOF[1] - ROOF[0]) * L.k, s.picked === null ? 1 : fade);
+      blit(DISC, L.discY, (DISC[1] - DISC[0]) * L.k, clamp01(age / ON_DISC) * rest);
+      blit(BEAM, L.beamY, (BEAM[1] - BEAM[0]) * L.k * BEAM_SQUEEZE, clamp01((age - ON_BEAM[0]) / ON_BEAM[1]) * rest);
+      const roofY = L.roofY + (s.picked === null ? 0 : -unit * 3 * e);
+      blit(ROOF, roofY, (ROOF[1] - ROOF[0]) * L.k, on(n) * rest);
+      flare(ROOF, roofY, (ROOF[1] - ROOF[0]) * L.k, on(n));
       s.stack.forEach((b, i) => {
         const f = i + 1;
         if (f === s.picked) return;
         const fl = L.floors[i];
-        blit(b, fl.y + (above(f) ? -unit * 3 * e : 0), fl.h, s.picked === null ? (f < 2 ? 0.75 : 1) : fade);
+        const y = fl.y + drift(f);
+        blit(b, y, fl.h, (f < 2 ? 0.75 : 1) * on(i) * rest);
+        flare(b, y, fl.h, on(i));
       });
       // The lit floor: its own slice again, added on top, with a bright outline.
       const lit = s.picked ?? s.hover;
       if (lit && L.floors[lit - 1]) {
         const fl = L.floors[lit - 1];
         const b = s.stack[lit - 1];
-        const lift = s.picked !== null ? -unit * 1.6 * e : 0;
-        const grow = s.picked !== null ? 1 + 0.1 * e : 1;
-        const y = fl.y + lift - (fl.h * (grow - 1)) / 2;
-        if (s.picked !== null) blit(b, y, fl.h, 1, 0, grow);
+        const towerW = (TOWER[1] - TOWER[0]) * L.k;
+        const grow = s.picked !== null ? 1 + (s.planWidth(box.w) / towerW - 1) * e : 1;
+        const cy = fl.y + fl.h / 2 + (s.picked !== null ? (box.h / 2 - (fl.y + fl.h / 2)) * e : 0);
+        const y = cy - (fl.h * grow) / 2;
+        const a = s.picked !== null ? bandA : on(lit - 1);
+        if (s.picked !== null) blit(b, y, fl.h, a, 0, grow);
         ctx.globalCompositeOperation = "lighter";
-        blit(b, y, fl.h, s.picked !== null ? 0.9 : 0.75, 0, grow);
+        blit(b, y, fl.h, (s.picked !== null ? 0.9 : 0.75) * a, 0, grow);
         ctx.globalCompositeOperation = "source-over";
-        ctx.globalAlpha = 1;
-        const tw = (TOWER[1] - TOWER[0]) * L.k * grow;
-        const tx = L.x + TOWER[0] * L.k - (tw - (TOWER[1] - TOWER[0]) * L.k) / 2;
+        ctx.globalAlpha = a;
+        const tw = towerW * grow;
+        const tx = L.x + (SRC_W * L.k - tw) / 2;
         ctx.strokeStyle = "rgb(255 255 255 / 0.95)";
         ctx.lineWidth = 1.5;
         ctx.shadowColor = "rgb(104 240 255 / 0.95)";
@@ -233,8 +270,11 @@ export default function HoloBlock({
         ctx.fillStyle = g;
         ctx.fillRect(rx, ry, rw, rh);
       };
+      // The sides let go while a picked floor grows past them.
+      ctx.globalAlpha = rest;
       edge(left, 0, left + fx, 0, left - 1, 0, fx + 1, box.h);
       edge(right, 0, right - fx, 0, right - fx, 0, fx + 1, box.h);
+      ctx.globalAlpha = 1;
       edge(0, bottom, 0, bottom - fx, 0, bottom - fx, box.w, fx + 1);
       ctx.globalCompositeOperation = "source-over";
     };
@@ -314,7 +354,7 @@ export default function HoloBlock({
       onPointerLeave={() => setHover(null)}
       onKeyDown={onKeyDown}
     >
-      <div aria-hidden className="holo__glow" />
+      <div aria-hidden className="holo__glow" style={picked !== null ? { opacity: 0 } : undefined} />
       <video
         ref={videoRef}
         className="holo__media"
@@ -355,7 +395,7 @@ export default function HoloBlock({
       </p>
       <div
         aria-hidden
-        className={`pointer-events-none absolute right-3 top-3 w-[min(220px,44%)] rounded-[16px] border border-[rgb(104_240_255/0.35)] bg-[#06121c]/75 p-3 text-white shadow-[0_0_30px_rgb(104_240_255/0.15)] transition-opacity duration-300 max-sm:hidden sm:right-5 sm:top-5 sm:p-4 ${shown ? "opacity-100" : "opacity-0"}`}
+        className={`pointer-events-none absolute right-3 top-3 w-[min(220px,44%)] rounded-[16px] border border-[rgb(104_240_255/0.35)] bg-[#06121c]/75 p-3 text-white shadow-[0_0_30px_rgb(104_240_255/0.15)] transition-opacity duration-300 max-sm:hidden sm:right-5 sm:top-5 sm:p-4 ${shown && picked === null ? "opacity-100" : "opacity-0"}`}
       >
         {shown && (
           <>
@@ -372,7 +412,7 @@ export default function HoloBlock({
       </div>
       <p
         aria-hidden
-        className="label pointer-events-none absolute bottom-2 left-1/2 max-w-[calc(100%-16px)] -translate-x-1/2 truncate rounded-full bg-[#06121c]/80 px-3 py-1.5 text-[11px] text-[#bdf8ff] ring-1 ring-[rgb(104_240_255/0.3)] sm:bottom-4 sm:left-4 sm:translate-x-0 sm:text-[12px]"
+        className={`label pointer-events-none absolute bottom-2 left-1/2 max-w-[calc(100%-16px)] -translate-x-1/2 truncate rounded-full bg-[#06121c]/80 px-3 py-1.5 text-[11px] text-[#bdf8ff] ring-1 ring-[rgb(104_240_255/0.3)] transition-opacity duration-300 sm:bottom-4 sm:left-4 sm:translate-x-0 sm:text-[12px] ${picked !== null ? "opacity-0" : ""}`}
       >
         <span className={shown ? "sm:hidden" : "hidden"}>
           <b className="font-semibold text-white">

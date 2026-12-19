@@ -35,12 +35,22 @@ const EDGE = { left: 1.2, top: 2.5, right: 0.7, bottom: 7.5 };
 
 type View = { a: number; t: number; s: number; y: number };
 
+/** Edge-on, centred: the pose the tablet's hologram hands a floor over in (and takes it back from). */
+const EDGE_ON = 80;
+/** On the tablet the hologram's floor reaches the middle of the screen this long after the click. */
+export const HOLO_HANDOFF = 0.7;
+/** How wide the slab is, seen edge-on at its resting scale, on a stage this wide (px). */
+export const slabWidth = (stageW: number) => stageW * (narrow() ? 0.92 : 0.8) * rest().s * (1 - (EDGE.left + EDGE.right) / 100);
+
 export default function Floor3D({
   units,
   fill,
   onOpen,
   fit = false,
   sun = true,
+  intro = "photo",
+  leaving = false,
+  bare = false,
 }: {
   units: Unit[];
   fill: Record<Unit["status"], string>;
@@ -50,6 +60,15 @@ export default function Floor3D({
   fit?: boolean;
   /** Show the time-of-day bar on the stage. */
   sun?: boolean;
+  /**
+   * "photo": the cutaway photo pushes in and hands over to the slab. "holo": the slab arrives
+   * edge-on in the middle, where the tablet's hologram floor has just risen to, and tips into 3D.
+   */
+  intro?: "photo" | "holo";
+  /** Going back to the hologram: the slab tips edge-on again and fades. */
+  leaving?: boolean;
+  /** No stage of its own (background, frame): the slab stands on the parent's screen. */
+  bare?: boolean;
 }) {
   const lang = useLang();
   const h = useHref();
@@ -79,6 +98,7 @@ export default function Floor3D({
   };
 
   // Intro: the cutaway photo pushes in, hands over to the slab, and the slab tips into 3D.
+  const introTl = useRef<gsap.core.Timeline | null>(null);
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) {
@@ -88,6 +108,18 @@ export default function Floor3D({
       if (worldRef.current) worldRef.current.style.opacity = "1";
       const id = requestAnimationFrame(() => setLive(true));
       return () => cancelAnimationFrame(id);
+    }
+    if (intro === "holo") {
+      // One move with the hologram: the floor it lifted lands edge-on in the middle, takes on
+      // its real surface while it tips back, and settles into the resting 3D view.
+      view.current = { a: 0, t: EDGE_ON, s: rest().s, y: 0 };
+      paint();
+      const tl = gsap.timeline({ delay: HOLO_HANDOFF, onComplete: () => setLive(true) });
+      tl.to(worldRef.current, { opacity: 1, duration: 0.45, ease: "power1.out" }).to(view.current, { ...rest(), duration: 1.5, ease: "power3.inOut", onUpdate: paint }, "<");
+      introTl.current = tl;
+      return () => {
+        tl.kill();
+      };
     }
     // Start the slab exactly over the slab in the (zoomed) photo, so the hand-over is seamless.
     const st = stageRef.current!.getBoundingClientRect();
@@ -109,7 +141,26 @@ export default function Floor3D({
     return () => {
       tl.kill();
     };
+    // Once per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Outro: the slab turns back to face front, tips edge-on and fades into the hologram.
+  useEffect(() => {
+    if (!leaving) return;
+    introTl.current?.kill();
+    spin.current = 0;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const tl = gsap.timeline({ onStart: () => setLive(false) });
+    tl.to(view.current, { a: Math.round(view.current.a / 360) * 360, t: EDGE_ON, s: rest().s, y: 0, duration: reduce ? 0 : 0.55, ease: "power2.in", onUpdate: paint }).to(
+      worldRef.current,
+      { opacity: 0, duration: reduce ? 0 : 0.35, ease: "power1.in" },
+      reduce ? 0 : 0.2,
+    );
+    return () => {
+      tl.kill();
+    };
+  }, [leaving]);
 
   // After the intro the slab turns slowly until the visitor takes over; a released drag coasts.
   useEffect(() => {
@@ -243,17 +294,19 @@ export default function Floor3D({
             e.stopPropagation();
           }
         }}
-        className={`relative w-full ${fit ? "h-full" : "aspect-[4/3] sm:aspect-[2000/1116]"} cursor-grab select-none overflow-hidden rounded-[20px] bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10 [touch-action:pan-y] active:cursor-grabbing`}
+        className={`relative w-full ${fit ? "h-full" : "aspect-[4/3] sm:aspect-[2000/1116]"} cursor-grab select-none overflow-hidden rounded-[20px] ${bare ? "" : "bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10"} [touch-action:pan-y] active:cursor-grabbing`}
         style={{ perspective: "1700px" }}
       >
-        <img
-          ref={photoRef}
-          src={withBase(PHOTO)}
-          alt=""
-          draggable={false}
-          className="sun-img pointer-events-none absolute inset-0 h-full w-full object-cover"
-          style={{ transformOrigin: "50% 43%" }}
-        />
+        {intro === "photo" && (
+          <img
+            ref={photoRef}
+            src={withBase(PHOTO)}
+            alt=""
+            draggable={false}
+            className="sun-img pointer-events-none absolute inset-0 h-full w-full object-cover"
+            style={{ transformOrigin: "50% 43%" }}
+          />
+        )}
         <div
           ref={worldRef}
           className="absolute left-1/2 top-1/2 w-[92%] opacity-0 [--d:110px] sm:w-[80%] sm:[--d:170px]"

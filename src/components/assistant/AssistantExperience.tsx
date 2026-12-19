@@ -336,7 +336,14 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 
   const toGreet = useCallback(() => setScene("greet"), []);
   const toShowroom = useCallback(() => setScene("showroom"), []);
-  const toTablet = useCallback(() => setScene("tablet"), []);
+  // The hand-over clip ends on the tablet in her hands: it dissolves into the blurred room while
+  // the live tablet rises into place, so the two read as one shot.
+  const [clipOut, setClipOut] = useState(false);
+  const toTablet = useCallback(() => {
+    setScene("tablet");
+    setClipOut(true);
+    window.setTimeout(() => setClipOut(false), 900);
+  }, []);
   const onTabBlock = useCallback((block: string) => setTab((t) => ({ ...t, block, floor: null, open: undefined })), []);
   const onTabFloor = useCallback(
     (floor: number | null) => {
@@ -564,8 +571,8 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
           <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_60%_55%,transparent_30%,rgb(11_16_23/0.7))]" />
         </div>
       )}
-      {scene === "handover" && HANDOVER_CLIP && (
-        <div className="absolute inset-0">
+      {(scene === "handover" || (scene === "tablet" && clipOut)) && HANDOVER_CLIP && (
+        <div className={`absolute inset-0 ${scene === "tablet" ? "clip-out" : ""}`}>
           <Clip name={HANDOVER_CLIP} onEnd={toTablet} className="sun-img max-md:object-[42%_50%]" />
           <span className="sun-tint" aria-hidden />
         </div>
