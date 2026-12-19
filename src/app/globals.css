@@ -2673,16 +2673,20 @@ body:has(.presentation) .call-fab {
   perspective: 1900px;
 }
 
-/* Portrait on phones, above Mariam's words; landscape beside them from tablets up. */
+/* The tablet is where the visit runs, with Mariam's conversation on it: on phones it fills the
+   screen under the top bar (the conversation under the picture), from tablets up it is a wide
+   landscape screen (the conversation beside the picture). */
 .tablet-dock {
-  --tablet-ratio: 3 / 4;
-  --tablet-w: min(calc(100vw - 24px), calc((100svh - 360px) * 0.75));
+  --tablet-ratio: auto;
+  --tablet-w: calc(100vw - 16px);
+  --tablet-h: calc(100svh - 78px - 8px);
 }
 
 @media (min-width: 768px) {
   .tablet-dock {
     --tablet-ratio: 3 / 2;
-    --tablet-w: min(1100px, calc(100vw - 380px), calc((100svh - 130px) * 1.5));
+    --tablet-w: min(1240px, calc(100vw - 64px), calc((100svh - 120px) * 1.5));
+    --tablet-h: auto;
   }
 }
 
@@ -2698,6 +2702,16 @@ body:has(.presentation) .call-fab {
     0 18px 40px rgb(0 0 0 / 0.45);
   transform: rotateX(4deg);
   transform-origin: 50% 100%;
+}
+
+@media (max-width: 767px) {
+  .tablet {
+    border-radius: 26px;
+    padding: 7px;
+  }
+  .tablet .tablet__screen {
+    border-radius: 20px;
+  }
 }
 
 .tablet[data-state="in"] {

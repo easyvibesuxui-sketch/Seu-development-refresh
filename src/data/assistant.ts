@@ -21,6 +21,8 @@ export type Model = {
   at: { x: number; y: number };
   /** Close-up of the model the zoom lands on before the live map takes over. */
   closeup?: string;
+  /** The model in its vitrine, for the project's card on the tablet. */
+  card: string;
   /** Where choosing this project leads on the website. */
   href: string;
   /** Finished projects: the presentation film the zoom lands on, and the facts shown with it. */
@@ -35,6 +37,7 @@ export const MODELS: Model[] = [
     name: { ka: "SEU Green Yard", en: "SEU Green Yard" },
     note: { ka: "დასრულებული · ანა პოლიტკოვსკაიას ქ. 32", en: "Finished · 32 Anna Politkovskaya St" },
     at: { x: 14, y: 47 },
+    card: "/assistant/film-green-yard.jpg",
     href: "/projects/green-yard/",
     film: "/assistant/film-green-yard",
     facts: { address: { ka: "ანა პოლიტკოვსკაიას ქ. 32, საბურთალო", en: "32 Anna Politkovskaya St, Saburtalo" }, year: "2019", floors: 19 },
@@ -46,6 +49,7 @@ export const MODELS: Model[] = [
     note: { ka: "მიმდინარე · ფერადი შენდება, თეთრი დაგეგმილია", en: "Ongoing · colour is under way, white is planned" },
     at: { x: 54, y: 52 },
     closeup: "/assistant/maquette-varketili.jpg",
+    card: "/assistant/maquette-varketili.jpg",
     href: "/projects/varketili/",
   },
   {
@@ -54,6 +58,7 @@ export const MODELS: Model[] = [
     name: { ka: "SEU ვასილისკო", en: "SEU Vasilisko" },
     note: { ka: "დასრულებული · საბურთალო", en: "Finished · Saburtalo" },
     at: { x: 87, y: 47 },
+    card: "/assistant/film-vasilisko.jpg",
     href: "/projects/vasilisko/",
     film: "/assistant/film-vasilisko",
     facts: { address: { ka: "წმ. მოწამე ვასილისკოს ქ. 1–3, საბურთალო", en: "1–3 Holy Martyr Vasilisko St, Saburtalo" }, year: "2021", floors: 12 },
@@ -192,14 +197,15 @@ export const LINES = {
     ka: "ბინები გვაქვს SEU ვარკეთილში, სტუდიოდან სამსაძინებლიანამდე. მოდით, მაკეტზე გაჩვენებთ.",
     en: "We have apartments at SEU Varketili, from studios to three bedrooms. Let me show you on the model.",
   },
+  // Not recorded yet in this wording (the earlier recording pointed at the model in the room).
   varketili: {
-    ka: "SEU ვარკეთილი თბილისის ზღვასთან ახლოსაა. რომელი კორპუსი და რომელი სართული გაინტერესებთ? მიიტანეთ სართულზე და დააჭირეთ, გაჩვენებთ გეგმას.",
-    en: "SEU Varketili sits close to the Tbilisi Sea. Which block and which floor interest you? Point at a floor on the model and click it, and I'll show you the plan.",
+    ka: "SEU ვარკეთილი თბილისის ზღვასთან ახლოსაა. აირჩიეთ კორპუსი და მიიტანეთ სართულზე: ნახავთ, რამდენი ბინაა თავისუფალი. დააჭირეთ და გეგმას გაჩვენებთ.",
+    en: "SEU Varketili sits close to the Tbilisi Sea. Choose a block and point at a floor to see how many flats are free; click it and I'll show you the plan.",
   },
-  // Handing over the tablet with the block on it (no recording yet: the subtitles carry it).
+  // Handing over the tablet right after the greeting (no recording yet: the subtitles carry it).
   tablet: {
-    ka: "აი, აიღეთ პლანშეტი. ბლოკი ჰოლოგრამად ჩანს: მიიტანეთ სართულზე და ნახავთ, რამდენი ბინაა თავისუფალი. დააჭირეთ და გაიხსნება.",
-    en: "Here, take the tablet. The block is on it as a hologram: point at a floor to see how many flats are free, and click it to open it.",
+    ka: "აი, აიღეთ პლანშეტი, ყველაფერს აქ გაჩვენებთ. ესენი ჩვენი პროექტებია: აირჩიეთ, რომელიც გაინტერესებთ, ან აქვე მკითხეთ.",
+    en: "Here, take the tablet: I'll show you everything on it. These are our projects. Choose the one you are interested in, or ask me right here.",
   },
   floor: {
     ka: "აი, ამ სართულის გეგმა. თავისუფალ ბინაზე დააჭირეთ და დეტალებს გაჩვენებთ.",
@@ -225,7 +231,7 @@ export const SYNCED_GREETING: Partial<Record<Lang, string>> = { ka: "greet-ka" }
 /**
  * Mariam walking up and handing over the tablet (`public/assistant/<name>.webm|mp4`, Kling 3.0,
  * her element, first frame her in the showroom, last frame the visitor's hands holding it),
- * played between the model close-up and the tablet. One daylight clip, graded by the site clock
+ * played right after her greeting. One daylight clip, graded by the site clock
  * for evening and night. Null skips it and the tablet simply rises into view.
  */
 export const HANDOVER_CLIP: string | null = "handover";
@@ -298,4 +304,5 @@ export const UI = {
   tablet: { ka: "პლანშეტზე ნახვა", en: "View on the tablet" },
   returnTablet: { ka: "პლანშეტის დაბრუნება", en: "Hand back the tablet" },
   building: { ka: "შენობა", en: "Building" },
+  projects: { ka: "პროექტები", en: "Projects" },
 } satisfies Record<string, Line>;

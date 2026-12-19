@@ -47,21 +47,20 @@ Critical: Mariam is one person in every frame.
 |-----------|--------------------------------------------------|---------------------------------------------|
 | door      | `assistant/door.jpg`                             | Come in (starts the walk-in), pick ქარ/EN    |
 | walk-in   | `assistant/entry.(webm/mp4)` door → showroom     | Skip                                        |
-| greet     | `assistant/greet.(webm/mp4)` on the showroom     | Quick replies, click a model                |
-| showroom  | `assistant/showroom.jpg` with model hotspots     | Click a model, quick replies, chat panel    |
-| zoom      | showroom zooms into the model (→ close-up)       | —                                           |
-| block     | `assistant/maquette-varketili.jpg`, floor bands  | Point at a floor, or pick block + floor     |
-| handover  | `HANDOVER_CLIP` (Mariam holds out the tablet)    | — (skipped while the clip does not exist)   |
-| tablet    | live tablet over the blurred showroom            | Hologram block, open a floor, flats, sun    |
-| finished  | showroom zoomed on Green Yard / Vasilisko        | Show me Varketili, back to the showroom     |
+| greet     | `assistant/greet.(webm/mp4)` on the showroom     | Skip                                        |
+| handover  | `HANDOVER_CLIP` (Mariam holds out the tablet)    | Skip                                        |
+| tablet    | live tablet over the blurred showroom            | Everything else (below)                     |
 | drawer    | `AssistantFloorDrawer`: floor plan → apartment   | Open a flat, request a call (inline form)   |
 
-The floor bands come from `FACADES` in `src/data/assistant.ts`: the front face of each built
-block on the close-up, in percent of the frame, split evenly by the block's floor count. A new
-close-up means re-measuring them.
+Owner decision (AIL-206): Mariam hands over the tablet right after her greeting, and the whole
+visit runs on it. The tablet screen has two parts: on the left what is shown (`TabletView`:
+the three projects as cards, the Varketili block as a hologram and its open floor, or a
+finished project's film with its facts), on the right (under it on a phone) the conversation
+with Mariam: her words, the quick replies and the question field. There is no separate chat
+panel or bottom-left dialog any more. Escape steps back: floor → block → projects.
 
-All buttons, hotspots and (later) AI answers dispatch the same actions
-(`goToModel`, `openFloor`, `say`…), so the chat and the clicks always play the same way.
+All cards, quick replies and (later) AI answers dispatch the same actions (`perform` →
+`goToModel`, `showFloor`, `say`…), so the chat and the clicks always play the same way.
 
 ## Chat (templates now, AI later)
 
@@ -88,9 +87,9 @@ To plug in an AI, implement `ChatEngine.reply` with a request to a server that r
 
 ## The tablet (Varketili)
 
-On the model close-up, "View on the tablet", a floor band, the block/floor form or a chat
-answer that names a floor all call `handTablet(block, floor?)`: Mariam hands the visitor a
-tablet (`AssistantTablet.tsx`) and the scene turns first person, the showroom blurred behind it.
+After the greeting Mariam hands the visitor the tablet (`AssistantTablet.tsx`) and the scene
+turns first person, the showroom blurred behind it. The Varketili card, a quick reply or a chat
+answer that names a floor brings up the block's hologram (and lifts that floor out).
 
 - **Handover clip.** `HANDOVER_CLIP` in `src/data/assistant.ts` = `handover`
   (`public/assistant/handover.webm|mp4`, Kling 3.0 image-to-video with Mariam's element, 5 s, no
@@ -104,9 +103,9 @@ tablet (`AssistantTablet.tsx`) and the scene turns first person, the showroom bl
   emitter of rings), turning slowly. Pointing at a floor lights it and names it with its free
   flats; a click lifts it out of the stack and opens it. Drag turns the stack (and tips it with a
   mouse). Keyboard: up/down pick a floor, Enter opens it, left/right turn it.
-- **Open floor.** The tablet shows `Floor3D` for that floor: drag turns it 360°, "Top view" tips
-  it flat, flats open the apartment in the drawer as before. A floor switcher and "Building" step
-  back; Escape steps back one level (drawer → floor → building → hand the tablet back).
+- **Open floor.** The tablet shows `Floor3D` for that floor as a flat top view only (AIL-190),
+  flats open the apartment in the drawer as before. A floor switcher and "Building" step back;
+  Escape steps back one level (drawer → floor → building → projects).
 - **Holding hands, thumb press** (`HoldingHands.tsx`). Owner rule: no free finger moving over the
   tablet; the screen is pressed by the thumb of the hand that holds it. Both hands (cut from Kling
   Image 4.0 renders of the clip's last frame, green keyed, `public/assistant/hand-{left,right}-
@@ -142,7 +141,7 @@ syncs across tabs. It writes `--sun-dark` (0 day … 1 night), `--sun-warm` (low
 
 ## Finished projects
 
-Green Yard and Vasilisko have no apartments for sale, so their zoom lands in a presentation
+Green Yard and Vasilisko have no apartments for sale, so their card on the tablet plays a presentation
 film (`public/assistant/film-*.mp4|webm|jpg`, Kling, made from close-ups of the same showroom
 models) with the project's facts. Mariam says only that the project is finished and lived in;
 she does not send the visitor elsewhere.
