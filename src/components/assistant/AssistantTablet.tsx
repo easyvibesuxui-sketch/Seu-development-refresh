@@ -19,8 +19,8 @@ const fill: Record<Unit["status"], string> = {
  * The tablet Mariam hands over, seen first person: held in both hands, pressed with their thumbs
  * (the mouse pointer stays as it is). On it the block stands as a hologram; a floor opened there
  * (a click, the floor list, the chat) plays as one shot: the floor glides to the middle as the
- * block clears, turns solid and tips back into the 3D plan, which turns by drag and tips into a
- * top view; going back plays it in reverse. A flat opens in the assistant's drawer. The
+ * block clears, turns solid and tips back flat into the floor plan seen from above (top view
+ * only, it does not turn); going back plays it in reverse. A flat opens in the assistant's drawer. The
  * time-of-day bar along the bottom is the site's own.
  */
 /** How long the hologram stays up after a floor opens (it hands over at HOLO_HANDOFF), and how long the plan stays after going back. */
@@ -169,7 +169,7 @@ export default function AssistantTablet({
           <div className="relative min-h-0">
             {plan !== null && (
               <div key={`${block}-${opens}`} className="absolute inset-2 sm:inset-x-4 sm:inset-y-2">
-                <Floor3D units={unitsOn(block, plan)} fill={fill} onOpen={onUnit} fit sun={false} bare intro="holo" leaving={floor === null} />
+                <Floor3D units={unitsOn(block, plan)} fill={fill} onOpen={onUnit} fit sun={false} bare intro="holo" leaving={floor === null} flat />
                 <p
                   className={`label pointer-events-none absolute left-3 top-3 rounded-full bg-seu-ink/70 px-3 py-1.5 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-opacity duration-500 ${floor !== null && lift === null ? "opacity-100" : "opacity-0"}`}
                 >

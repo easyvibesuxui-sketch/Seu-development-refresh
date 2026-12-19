@@ -15,7 +15,7 @@ import { HOLO_HANDOFF } from "@/components/project/Floor3D";
  * on screen always has the block's real floor count. It powers on like a projector: the disc,
  * the beam, then the floors bottom up. Pointing at a floor lights its slice and names it; a click
  * (or Enter) glides that slice to the middle of the screen as the rest clears, and it becomes
- * the floor's 3D plan (Floor3D's "holo" intro takes over in the same spot). The arrow keys walk
+ * the floor's plan, seen from above (Floor3D's "holo" intro takes over in the same spot). The arrow keys walk
  * the floors. Reduced motion shows the still render, no power-on.
  */
 const REDUCE = "(prefers-reduced-motion: reduce)";

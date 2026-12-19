@@ -18,7 +18,8 @@ import { useSunLight } from "@/lib/sunClock";
  * 2:1 like floor-plan.jpg), becomes a slab the visitor turns through 360° by dragging.
  * UNIT_SHAPES line up with it, so each flat is picked straight on the slab.
  * The site's clock lights it: sunlight falls from the sun's side, the slab's shadow swings
- * with it, and at night the flats light up. "Top view" tips it flat into a plan.
+ * with it, and at night the flats light up. "Top view" tips it flat into a plan; `flat`
+ * (the assistant's tablet) settles it there and keeps it still.
  */
 const PHOTO = "/images/floor-cutaway.jpg";
 const SLAB = "/images/floor-3d.webp";
@@ -51,6 +52,7 @@ export default function Floor3D({
   intro = "photo",
   leaving = false,
   bare = false,
+  flat = false,
 }: {
   units: Unit[];
   fill: Record<Unit["status"], string>;
@@ -69,6 +71,8 @@ export default function Floor3D({
   leaving?: boolean;
   /** No stage of its own (background, frame): the slab stands on the parent's screen. */
   bare?: boolean;
+  /** Top view only (the assistant's tablet): the slab settles flat and stays still, no turning. */
+  flat?: boolean;
 }) {
   const lang = useLang();
   const h = useHref();
@@ -86,6 +90,8 @@ export default function Floor3D({
   const [live, setLive] = useState(false);
   const [top, setTop] = useState(false);
   const light = useSunLight();
+  // Where the slab settles after its intro: the turned 3D view, or flat under the camera.
+  const settle = (): View => (flat ? { a: 0, t: 0, s: rest().s, y: 0 } : rest());
 
   const paint = () => {
     const el = stageRef.current;
@@ -102,7 +108,7 @@ export default function Floor3D({
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) {
-      view.current = rest();
+      view.current = settle();
       paint();
       if (photoRef.current) photoRef.current.style.opacity = "0";
       if (worldRef.current) worldRef.current.style.opacity = "1";
@@ -115,7 +121,7 @@ export default function Floor3D({
       view.current = { a: 0, t: EDGE_ON, s: rest().s, y: 0 };
       paint();
       const tl = gsap.timeline({ delay: HOLO_HANDOFF, onComplete: () => setLive(true) });
-      tl.to(worldRef.current, { opacity: 1, duration: 0.45, ease: "power1.out" }).to(view.current, { ...rest(), duration: 1.5, ease: "power3.inOut", onUpdate: paint }, "<");
+      tl.to(worldRef.current, { opacity: 1, duration: 0.45, ease: "power1.out" }).to(view.current, { ...settle(), duration: 1.5, ease: "power3.inOut", onUpdate: paint }, "<");
       introTl.current = tl;
       return () => {
         tl.kill();
@@ -137,7 +143,7 @@ export default function Floor3D({
     tl.fromTo(photoRef.current, { scale: 1, opacity: 1 }, { scale: ZOOM, duration: 1.1, ease: "power2.inOut" })
       .to(worldRef.current, { opacity: 1, duration: 0.45, ease: "power1.out" }, ">-0.15")
       .to(photoRef.current, { opacity: 0, duration: 0.6, ease: "power1.out" }, "<")
-      .to(view.current, { ...rest(), duration: 1.6, ease: "power3.inOut", onUpdate: paint }, "<0.1");
+      .to(view.current, { ...settle(), duration: 1.6, ease: "power3.inOut", onUpdate: paint }, "<0.1");
     return () => {
       tl.kill();
     };
@@ -164,7 +170,7 @@ export default function Floor3D({
 
   // After the intro the slab turns slowly until the visitor takes over; a released drag coasts.
   useEffect(() => {
-    if (!live) return;
+    if (!live || flat) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
     const tick = () => {
@@ -181,7 +187,7 @@ export default function Floor3D({
   }, [live]);
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || flat) return;
     touched.current = true;
     moved.current = false;
     spin.current = 0;
@@ -221,7 +227,7 @@ export default function Floor3D({
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step: Record<string, [number, number]> = { ArrowLeft: [-15, 0], ArrowRight: [15, 0], ArrowUp: [0, 6], ArrowDown: [0, -6] };
     const s = step[e.key];
-    if (!s || e.target !== e.currentTarget) return;
+    if (!s || flat || e.target !== e.currentTarget) return;
     e.preventDefault();
     touched.current = true;
     spin.current = 0;
@@ -282,8 +288,12 @@ export default function Floor3D({
         ref={stageRef}
         tabIndex={0}
         role="group"
-        aria-roledescription={t("3D floor", "3D სართული")}
-        aria-label={t("3D floor. Drag or use the arrow keys to turn it; choose a flat to open it.", "3D სართული. გადაატრიალეთ დრაგით ან ისრებით; აირჩიეთ ბინა გასახსნელად.")}
+        aria-roledescription={flat ? t("Floor plan", "სართულის გეგმა") : t("3D floor", "3D სართული")}
+        aria-label={
+          flat
+            ? t("Floor plan, top view. Choose a flat to open it.", "სართულის გეგმა ზემოდან. აირჩიეთ ბინა გასახსნელად.")
+            : t("3D floor. Drag or use the arrow keys to turn it; choose a flat to open it.", "3D სართული. გადაატრიალეთ დრაგით ან ისრებით; აირჩიეთ ბინა გასახსნელად.")
+        }
         onPointerDown={onPointerDown}
         onPointerEnter={() => (resting.current = true)}
         onPointerLeave={() => (resting.current = false)}
@@ -294,7 +304,7 @@ export default function Floor3D({
             e.stopPropagation();
           }
         }}
-        className={`relative w-full ${fit ? "h-full" : "aspect-[4/3] sm:aspect-[2000/1116]"} cursor-grab select-none overflow-hidden rounded-[20px] ${bare ? "" : "bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10"} [touch-action:pan-y] active:cursor-grabbing`}
+        className={`relative w-full ${fit ? "h-full" : "aspect-[4/3] sm:aspect-[2000/1116]"} ${flat ? "" : "cursor-grab"} select-none overflow-hidden rounded-[20px] ${bare ? "" : "bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10"} [touch-action:pan-y] ${flat ? "" : "active:cursor-grabbing"}`}
         style={{ perspective: "1700px" }}
       >
         {intro === "photo" && (
@@ -428,34 +438,36 @@ export default function Floor3D({
           })}
         </div>
 
-        <div
-          className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3 transition-opacity duration-300 sm:p-4 ${live ? "opacity-100" : "opacity-0"}`}
-        >
-          <span className={`label flex items-center gap-2 rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md ${sun ? "max-lg:hidden" : ""}`}>
-            <Icon name="reset" size={14} className="-scale-x-100" />
-            {t("Drag to turn", "გაწიეთ და გადაატრიალეთ")}
-          </span>
-          {sun && <SunDial compact className="pointer-events-auto mx-auto max-md:hidden" />}
-          <span className="flex gap-2">
-            <button
-              type="button"
-              aria-pressed={top}
-              onClick={toggleTop}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink aria-pressed:bg-seu-paper aria-pressed:text-seu-ink"
-            >
-              {t("Top view", "ზემოდან")}
-            </button>
-            <button
-              type="button"
-              onClick={reset}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink"
-            >
-              {t("Reset view", "საწყისი ხედი")}
-            </button>
-          </span>
-        </div>
+        {!flat && (
+          <div
+            className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3 transition-opacity duration-300 sm:p-4 ${live ? "opacity-100" : "opacity-0"}`}
+          >
+            <span className={`label flex items-center gap-2 rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md ${sun ? "max-lg:hidden" : ""}`}>
+              <Icon name="reset" size={14} className="-scale-x-100" />
+              {t("Drag to turn", "გაწიეთ და გადაატრიალეთ")}
+            </span>
+            {sun && <SunDial compact className="pointer-events-auto mx-auto max-md:hidden" />}
+            <span className="flex gap-2">
+              <button
+                type="button"
+                aria-pressed={top}
+                onClick={toggleTop}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink aria-pressed:bg-seu-paper aria-pressed:text-seu-ink"
+              >
+                {t("Top view", "ზემოდან")}
+              </button>
+              <button
+                type="button"
+                onClick={reset}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink"
+              >
+                {t("Reset view", "საწყისი ხედი")}
+              </button>
+            </span>
+          </div>
+        )}
       </div>
       {sun && <SunDial compact className="mx-auto mt-3 md:hidden" />}
     </div>
