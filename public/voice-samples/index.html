@@ -9,7 +9,8 @@
   body { margin: 0; font: 16px/1.5 system-ui, "Noto Sans Georgian", sans-serif; background: #f4f2ee; color: #1d1d1b; }
   main { max-width: 640px; margin: 0 auto; padding: 32px 20px 48px; }
   h1 { font-size: 22px; margin: 0 0 4px; }
-  .line { margin: 0 0 24px; color: #555; }
+  h2 { font-size: 17px; margin: 32px 0 4px; }
+  .line { margin: 0 0 16px; color: #555; }
   ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
   li { background: #fff; border-radius: 12px; padding: 14px 16px; }
   .name { font-weight: 600; }
@@ -20,16 +21,27 @@
 <body>
 <main>
   <h1>Mariam voice samples</h1>
-  <p class="line">Every voice says the same line: „აი, ამ სართულის გეგმა. თავისუფალ ბინაზე დააჭირეთ და დეტალებს გაჩვენებთ.“</p>
+
+  <h2>Georgian voices</h2>
+  <p class="line">Same line in each: „აი, ამ სართულის გეგმა. თავისუფალ ბინაზე დააჭირეთ და დეტალებს გაჩვენებთ.“</p>
   <ol>
-    <li><span class="name">Sienna</span> <span class="note">· greeting voice now (lip-synced, not free)</span><audio controls preload="none" src="sienna.mp3"></audio></li>
+    <li><span class="name">Keto</span> <span class="note">· ElevenLabs, native Georgian, young and friendly</span><audio controls preload="none" src="keto.mp3"></audio></li>
+    <li><span class="name">Nina</span> <span class="note">· ElevenLabs, native Georgian, calmer</span><audio controls preload="none" src="nina.mp3"></audio></li>
+    <li><span class="name">Eka</span> <span class="note">· Microsoft, native Georgian, free</span><audio controls preload="none" src="eka.mp3"></audio></li>
+  </ol>
+
+  <h2>A longer line</h2>
+  <p class="line">„აქ ჩვენი პროექტების მაკეტებია. ცენტრში მიმდინარე SEU ვარკეთილია: ფერადი კორპუსები უკვე შენდება, თეთრი დაგეგმილია. დააჭირეთ მაკეტს, რომელიც გაინტერესებთ.“</p>
+  <ol>
+    <li><span class="name">Keto</span><audio controls preload="none" src="keto-long.mp3"></audio></li>
+    <li><span class="name">Eka</span><audio controls preload="none" src="eka-long.mp3"></audio></li>
+    <li><span class="name">Jessica</span> <span class="note">· on the site now</span><audio controls preload="none" src="../assistant/voice/showroom-ka.mp3"></audio></li>
+  </ol>
+
+  <h2>For reference</h2>
+  <ol>
+    <li><span class="name">Sienna</span> <span class="note">· greeting voice (lip-synced)</span><audio controls preload="none" src="sienna.mp3"></audio></li>
     <li><span class="name">Jessica</span> <span class="note">· all other lines now</span><audio controls preload="none" src="jessica.mp3"></audio></li>
-    <li><span class="name">Sarah</span><audio controls preload="none" src="sarah.mp3"></audio></li>
-    <li><span class="name">Bella</span><audio controls preload="none" src="bella.mp3"></audio></li>
-    <li><span class="name">Lily</span><audio controls preload="none" src="lily.mp3"></audio></li>
-    <li><span class="name">Matilda</span><audio controls preload="none" src="matilda.mp3"></audio></li>
-    <li><span class="name">Laura</span><audio controls preload="none" src="laura.mp3"></audio></li>
-    <li><span class="name">Alice</span><audio controls preload="none" src="alice.mp3"></audio></li>
   </ol>
 </main>
 </body>
