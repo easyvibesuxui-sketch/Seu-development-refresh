@@ -242,6 +242,16 @@ export const TABLET_BACKDROP = { day: "/assistant/tablet-bg-day.jpg", dusk: "/as
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);
 
+/**
+ * A recorded chat answer's file name: `t-<hash of its words>`, so an answer whose words change
+ * (new prices, a new block) simply goes quiet until it is recorded again (scripts/record-voice.mjs).
+ */
+export const textVoiceId = (text: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `t-${(h >>> 0).toString(36)}`;
+};
+
 export type Reply = { id: "projects" | "buy" | "visit" | "varketili"; label: Line };
 
 export const REPLIES: Reply[] = [

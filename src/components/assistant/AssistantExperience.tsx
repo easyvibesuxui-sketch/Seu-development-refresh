@@ -6,8 +6,9 @@ import { usePathname } from "next/navigation";
 import { withBase } from "@/data/projects";
 import { unitById } from "@/data/inventory";
 import VOICE from "@/data/voice.json";
-import { ASSISTANT_NAME, HANDOVER_CLIP, lineId, TABLET_BACKDROP, LINES, MODELS, REPLIES, SYNCED_GREETING, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
-import { questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
+import RECORDED_ANSWERS from "@/data/voice-answers.json";
+import { ASSISTANT_NAME, HANDOVER_CLIP, lineId, TABLET_BACKDROP, textVoiceId, LINES, MODELS, REPLIES, SYNCED_GREETING, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
+import { CANT_ANSWER, questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
 import { useSunLight } from "@/lib/sunClock";
 import LogoMark from "@/components/brand/LogoMark";
@@ -20,6 +21,8 @@ type Scene = "door" | "entry" | "greet" | "handover" | "tablet";
 type Tab = { view: TabletView; block: string; floor: number | null; film: string | null; open?: { floor: number; n: number } };
 type Message = { from: "mariam" | "you"; text?: Line; units?: string[]; suggest?: SuggestionId[] };
 type Pick = { block: string; floor: number; unit?: string };
+
+const RECORDED = new Set<string>(RECORDED_ANSWERS);
 
 // The showroom frame the walk-in and the greeting play on.
 const RATIO = 5504 / 3072;
@@ -92,10 +95,13 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     const a = voice.current;
     if (!a) return;
     a.pause();
+    // A scripted line by its name, a chat answer by its words (only Georgian answers are recorded).
     const id = lineId(line);
-    const key = id && `${id}-${lang}`;
+    const answerKey = lang === "ka" ? textVoiceId(line.ka) : "";
+    const key = id ? `${id}-${lang}` : answerKey;
+    const recorded = id ? key in VOICE : RECORDED.has(answerKey);
     // Pausing fires the element's "pause" event, which clears the speaking marker.
-    if (!soundOn || quiet || !key || !(key in VOICE)) return;
+    if (!soundOn || quiet || !key || !recorded) return;
     a.src = withBase(`/assistant/voice/${key}.mp3`);
     a.play().catch(() => setSpeaking(false));
     // `line` is read here but `said` decides when a line is spoken (the same line can be said twice).
@@ -208,7 +214,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     try {
       r = await engine.reply(q, { lang: replyLang, offer });
     } catch {
-      r = { form: true, text: { ka: "ბოდიში, ახლა ვერ გიპასუხებთ. დატოვეთ ნომერი და გადმოგირეკავთ.", en: "Sorry, I can't answer right now. Leave your number and we will call you back." } };
+      r = CANT_ANSWER;
     }
     window.setTimeout(
       () => {

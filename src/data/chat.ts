@@ -468,6 +468,14 @@ const TOPICS: Topic[] = [
 const YES = ["კი", "დიახ", "ჰო", "კარგი", "გაჩვენე", "მაჩვენე", "yes", "yeah", "yep", "sure", "ok", "okay", "please"];
 const NO = ["არა", "no", "nope"];
 
+const ALL_RIGHT: Line = { ka: "კარგი. სხვა რამით შემიძლია დაგეხმაროთ?", en: "All right. Is there anything else I can help with?" };
+
+/** When the engine itself fails (an AI's server is down, say). */
+export const CANT_ANSWER: ChatReply = {
+  form: true,
+  text: { ka: "ბოდიში, ახლა ვერ გიპასუხებთ. დატოვეთ ნომერი და გადმოგირეკავთ.", en: "Sorry, I can't answer right now. Leave your number and we will call you back." },
+};
+
 const NO_ANSWER: ChatReply = {
   ...CALL,
   suggest: ["projects", "buy", "visit"],
@@ -485,7 +493,7 @@ export const templateEngine: ChatEngine = {
     const words = q.trim().split(" ");
     if (words.length <= 3) {
       if (context.offer && YES.includes(words[0])) return { act: context.offer };
-      if (NO.includes(words[0])) return { suggest: ["projects", "buy", "visit"], text: { ka: "კარგი. სხვა რამით შემიძლია დაგეხმაროთ?", en: "All right. Is there anything else I can help with?" } };
+      if (NO.includes(words[0])) return { suggest: ["projects", "buy", "visit"], text: ALL_RIGHT };
     }
     const price = TOPICS[0];
     if (has(q, price.stems)) return price.reply as ChatReply;
@@ -535,6 +543,16 @@ export const templateEngine: ChatEngine = {
     return NO_ANSWER;
   },
 };
+
+/**
+ * The answers Mariam says aloud as they are (words, no action of their own): the fixed topics and
+ * the fallbacks. scripts/record-voice.mjs records these; answers built per question (an
+ * apartment's number, a wish's matches) stay in writing.
+ */
+export const SPOKEN_ANSWERS: Line[] = [...TOPICS.map((t) => t.reply), NO_ANSWER, CANT_ANSWER]
+  .filter((r): r is ChatReply => typeof r !== "function" && !!r.text && !r.act)
+  .map((r) => r.text!)
+  .concat(ALL_RIGHT);
 
 /** Apartment cards in the chat: the words for one unit. */
 export const unitCard = (id: string) => units.find((u) => u.id === id);
