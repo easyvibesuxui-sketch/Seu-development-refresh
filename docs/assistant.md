@@ -36,14 +36,16 @@ Critical: Mariam is one person in every frame.
 - **Voice:** laid over the clips; the clips themselves carry no audio. The greeting (`greet-ka`)
   is ElevenLabs "Sienna" through Higgsfield (`text2speech_v2`, variant `elevenlabs`), kept
   because the greeting clip's lips follow it; the deploy fetches it from the voice CDN
-  (`scripts/fetch-voice.mjs`). Every other Georgian line and the fixed chat answers are
-  ElevenLabs premade voice "Jessica" (`cgSgspJ2msm6clMCkdW9`, model `eleven_v3`), recorded
-  through the team's Composio ElevenLabs connection (free; it allows premade voices only, so
-  Sienna, a library voice, was not available) and committed in `public/assistant/voice/`
+  (`scripts/fetch-voice.mjs`). Every other Georgian line and the fixed chat answers are the
+  native Georgian Microsoft neural voice "Eka" (`ka-GE-EkaNeural`, free, recorded with
+  `edge-tts -v ka-GE-EkaNeural`, one request at a time; owner's choice over the earlier
+  ElevenLabs premade "Jessica"), loudness-matched to the greeting (about -13.5 LUFS, mono
+  44.1 kHz, 64 kbps) and committed in `public/assistant/voice/`
   (`"local"` in `src/data/voice.json`; answers as `t-<hash>.mp3` in
-  `src/data/voice-answers.json`). Numbers, dates and the e-mail were spelled out for speech; the
-  words on the tablet are unchanged. `scripts/record-voice.mjs` does the same with a direct
-  ElevenLabs key. A line without a file stays silent and the tablet carries it. The assistant,
+  `src/data/voice-answers.json`). Numbers, dates and the e-mail were spelled out for speech and
+  SEU is written "სეუ"; the words on the tablet are unchanged. `scripts/record-voice.mjs` can
+  record the same set with a direct ElevenLabs key instead. A line without a file stays silent
+  and the tablet carries it. The assistant,
   like the site, never states a price.
 
 ## Scenes (stage 1)
