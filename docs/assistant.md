@@ -33,13 +33,18 @@ Critical: Mariam is one person in every frame.
   regenerated with the original prompt from the corrected door still to the corrected showroom
   still (the door view's vitrines were redrawn the same way, with the showroom as reference),
   because a flat patch cannot follow the moving camera; her face was checked frame by frame.
-- **Voice:** one voice, ElevenLabs preset "Sienna" through Higgsfield (`text2speech_v2`,
-  variant `elevenlabs`), laid over the clips; the clips themselves carry no audio. Each line of
-  `LINES` is one file, `public/assistant/voice/<line>-<lang>.mp3`, listed with its source URL in
-  `src/data/voice.json`; the deploy fetches them (`scripts/fetch-voice.mjs`) because the voice
-  CDN is not reachable from the authoring container. A line without a file stays silent and the
-  subtitles carry it. The assistant, like the site, never states a price.
-  clips; the clips are generated without audio.
+- **Voice:** laid over the clips; the clips themselves carry no audio. The greeting (`greet-ka`)
+  is ElevenLabs "Sienna" through Higgsfield (`text2speech_v2`, variant `elevenlabs`), kept
+  because the greeting clip's lips follow it; the deploy fetches it from the voice CDN
+  (`scripts/fetch-voice.mjs`). Every other Georgian line and the fixed chat answers are
+  ElevenLabs premade voice "Jessica" (`cgSgspJ2msm6clMCkdW9`, model `eleven_v3`), recorded
+  through the team's Composio ElevenLabs connection (free; it allows premade voices only, so
+  Sienna, a library voice, was not available) and committed in `public/assistant/voice/`
+  (`"local"` in `src/data/voice.json`; answers as `t-<hash>.mp3` in
+  `src/data/voice-answers.json`). Numbers, dates and the e-mail were spelled out for speech; the
+  words on the tablet are unchanged. `scripts/record-voice.mjs` does the same with a direct
+  ElevenLabs key. A line without a file stays silent and the tablet carries it. The assistant,
+  like the site, never states a price.
 
 ## Scenes (stage 1)
 
