@@ -7,16 +7,17 @@ import { withBase } from "@/data/projects";
 import { unitById } from "@/data/inventory";
 import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
-import { ASSISTANT_NAME, HANDOVER_CLIP, lineId, TABLET_BACKDROP, textVoiceId, LINES, MODELS, REPLIES, SYNCED_GREETING, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
+import { ASSISTANT_NAME, HANDOVER_CLIP, lineId, textVoiceId, LINES, MODELS, REPLIES, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
 import { CANT_ANSWER, questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
 import { useSunLight } from "@/lib/sunClock";
 import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import AssistantFloorDrawer from "./AssistantFloorDrawer";
+import AssistantRoom from "./AssistantRoom";
 import AssistantTablet, { type TabletView } from "./AssistantTablet";
 
-type Scene = "door" | "entry" | "greet" | "handover" | "tablet";
+type Scene = "door" | "entry" | "handover" | "tablet";
 /** What the tablet shows: the projects, a block's hologram and its open floor, or a finished project's film. */
 type Tab = { view: TabletView; block: string; floor: number | null; film: string | null; open?: { floor: number; n: number } };
 type Message = { from: "mariam" | "you"; text?: Line; units?: string[]; suggest?: SuggestionId[] };
@@ -24,12 +25,14 @@ type Pick = { block: string; floor: number; unit?: string };
 
 const RECORDED = new Set<string>(RECORDED_ANSWERS);
 
-// The showroom frame the walk-in and the greeting play on.
+// The showroom frame the walk-in plays on.
 const RATIO = 5504 / 3072;
 
 /**
- * The assistant's showroom, self-contained: walk in, Mariam greets you and hands you a tablet,
- * and from then on the visit runs on the tablet: the projects, the Varketili block as a hologram,
+ * The assistant's showroom, self-contained: walk in while Mariam greets you, she hands you a tablet
+ * without stopping, and from then on you stand in the room with it (AssistantRoom): the models
+ * and Mariam stay in view around it,
+ * and the visit runs on the tablet: the projects, the Varketili block as a hologram,
  * a floor's plan, a finished project's film, and the conversation with Mariam beside them. A flat
  * opens in a drawer. Buttons, cards and chat answers all go through `perform`, so they play the
  * same way. The language is the path's (/assistant/ Georgian, /en/assistant/ English); switching
@@ -62,6 +65,10 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const voice = useRef<HTMLAudioElement | null>(null);
   const still = useRef(false);
   const opens = useRef(0);
+  const saidCount = useRef(0);
+  const dock = useRef<HTMLDivElement>(null);
+  // The project pointed at on the tablet, which the view turns towards.
+  const [hovered, setHovered] = useState<string | null>(null);
   const t = (l: Line) => l[lang];
 
   // Cover the viewport with the showroom frame, centred on Mariam.
@@ -84,13 +91,15 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const say = useCallback((text: Line, form = text === LINES.visit) => {
     setLine(text);
     setWithForm(form);
+    saidCount.current += 1;
     setSaid((n) => n + 1);
     setMessages((m) => [...m, { from: "mariam", text }]);
   }, []);
 
   // Mariam's voice: each line plays its recording once, in the chosen language; lines not yet
-  // recorded stay silent and the words on the tablet carry them. Nothing plays before the visitor walks in.
-  const quiet = scene === "door" || scene === "entry";
+  // recorded stay silent and the words on the tablet carry them. Nothing plays before the visitor
+  // walks in; the greeting starts with the walk-in and runs on through the hand-over.
+  const quiet = scene === "door";
   useEffect(() => {
     const a = voice.current;
     if (!a) return;
@@ -103,6 +112,8 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     // Pausing fires the element's "pause" event, which clears the speaking marker.
     if (!soundOn || quiet || !key || !recorded) return;
     a.src = withBase(`/assistant/voice/${key}.mp3`);
+    // The click that opened the voice primed it muted; the greeting that follows is heard.
+    a.muted = false;
     a.play().catch(() => setSpeaking(false));
     // `line` is read here but `said` decides when a line is spoken (the same line can be said twice).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -134,12 +145,22 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     }, 150);
   }, []);
 
+  /** Say `text` once Mariam has finished her current line, unless something else was said meanwhile. */
+  const sayNext = useCallback(
+    (text: Line) => {
+      const n = saidCount.current;
+      afterSpeech(() => saidCount.current === n && say(text), 0);
+    },
+    [afterSpeech, say],
+  );
+
   const varketili = MODELS.find((m) => m.id === "varketili")!;
 
   /** A project from its card or the chat: Varketili's block as a hologram, a finished one's film. */
   const goToModel = useCallback(
     (m: Model) => {
       setPick(null);
+      setHovered(null);
       if (m.project === "varketili") {
         setTab((x) => ({ ...x, view: "block", floor: null, open: undefined }));
         say(LINES.varketili);
@@ -149,15 +170,16 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         say(LINES.done);
       }
     },
-    [say],
+    [say, setHovered],
   );
 
   const toProjects = useCallback(() => {
     setOffer(undefined);
     setPick(null);
+    setHovered(null);
     setTab((x) => ({ ...x, view: "projects", floor: null, open: undefined }));
     say(LINES.showroom);
-  }, [say]);
+  }, [say, setHovered]);
 
   /** A floor (and maybe one of its apartments) from the chat: on the hologram, then its flat in the drawer. */
   const showFloor = (p: Pick) => {
@@ -239,18 +261,19 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     list.scrollTo({ top: list.scrollHeight, behavior: still.current ? "auto" : "smooth" });
   }, [messages, typing, withForm]);
 
-  // The hand-over clip ends on the tablet in the visitor's hands: it dissolves into the blurred
-  // room while the live tablet rises into place, so the two read as one shot.
+  // The hand-over clip ends on the tablet in the visitor's hands: it dissolves into the room (the
+  // same frame, which then dips to the tablet) while the live tablet rises into place, so the two
+  // read as one shot. Mariam's next line waits for her greeting to finish.
   const [clipOut, setClipOut] = useState(false);
   const takeTablet = useCallback(
     (fromClip: boolean) => {
       setScene("tablet");
-      say(LINES.tablet);
+      sayNext(LINES.tablet);
       if (!fromClip) return;
       setClipOut(true);
       window.setTimeout(() => setClipOut(false), 900);
     },
-    [say],
+    [sayNext],
   );
   const enter = () => {
     // Browsers allow sound only after a click: this click opens Mariam's audio for the visit.
@@ -273,6 +296,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     }
     setMessages([{ from: "mariam", text: LINES.greet }]);
     setLine(LINES.greet);
+    saidCount.current += 1;
     setSaid((n) => n + 1);
     if (still.current) takeTablet(false);
     else setScene("entry");
@@ -291,8 +315,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     return () => window.removeEventListener("keydown", key);
   }, [scene, tab.view, tab.floor, pickOpen, toProjects]);
 
-  const toGreet = useCallback(() => setScene("greet"), []);
-  // After the greeting Mariam walks up with the tablet (straight to it while the clip is missing).
+  // Right after the walk-in Mariam hands over the tablet, still greeting (straight to it while the clip is missing).
   const toHandover = useCallback(() => (HANDOVER_CLIP ? setScene("handover") : takeTablet(false)), [takeTablet]);
   const fromHandover = useCallback(() => takeTablet(true), [takeTablet]);
   const onTabBlock = useCallback((block: string) => setTab((x) => ({ ...x, block, floor: null, open: undefined })), []);
@@ -306,8 +329,15 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const onTabUnit = useCallback((u: { id: string; block: string; floor: number }) => setPick({ block: u.block, floor: u.floor, unit: u.id }), []);
   const onReplay = useCallback(() => setFilmKey((k) => k + 1), []);
   const closeDrawer = useCallback(() => setPick(null), []);
-  const onTablet = scene === "tablet" || scene === "handover";
+  // The tablet in the hands trails the view as it turns (AssistantRoom).
+  const sway = useCallback((x: number, y: number) => {
+    const d = dock.current;
+    if (d) d.style.transform = x || y ? `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)` : "";
+  }, []);
   const film = MODELS.find((m) => m.id === tab.film) ?? null;
+  // The view turns to the model pointed at on the tablet, or to the open project's.
+  const lookId = hovered ?? (tab.view === "block" ? "varketili" : tab.view === "film" ? tab.film : null);
+  const lookAt = MODELS.find((m) => m.id === lookId);
 
   const frame = { width: box.w, height: box.h, left: box.left, top: box.top };
 
@@ -440,7 +470,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 
   return (
-    <main lang={lang} className="tone-dark fixed inset-0 overflow-hidden bg-seu-ink text-white">
+    <main lang={lang} className="tone-dark fixed inset-0 overflow-clip bg-seu-ink text-white">
       {/* Door: the first frame of the walk-in. */}
       {scene === "door" && (
         <div className="absolute inset-0">
@@ -449,45 +479,31 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         </div>
       )}
 
-      {/* Walking in and the greeting, on the showroom frame. */}
-      {(scene === "entry" || scene === "greet") && (
+      {/* Walking in on the showroom frame (it stays under the hand-over clip as that fades in). */}
+      {(scene === "entry" || scene === "handover") && (
         <div className="absolute overflow-hidden" style={frame}>
           <img src={withBase("/assistant/showroom.jpg")} alt={lang === "ka" ? "შოურუმი მაკეტებით" : "Showroom with scale models"} className="absolute inset-0 h-full w-full object-cover" />
-          {scene === "entry" && <Clip name="entry" onEnd={toGreet} />}
-          {scene === "greet" && <Clip name={SYNCED_GREETING[lang] ?? "greet"} onEnd={toHandover} />}
+          <Clip name="entry" onEnd={toHandover} />
         </div>
       )}
-      {/* Her words while she speaks them, for anyone without sound. */}
-      {scene === "greet" && (
+      {/* Her greeting while she speaks it, for anyone without sound. */}
+      {(scene === "entry" || scene === "handover") && (
         <p className="sr-only" aria-live="polite">
           {t(LINES.greet)}
         </p>
       )}
 
-      {/* First person with the tablet: the showroom (Mariam behind it, the clip's last frame)
-          softly out of focus, in its day, evening or night light by the site clock. */}
-      {onTablet && (
-        <div className="absolute inset-0" aria-hidden>
-          {(["day", "dusk", "night"] as const).map((p) => (
-            <img
-              key={p}
-              src={withBase(TABLET_BACKDROP[p])}
-              alt=""
-              className="backdrop-blur-scene absolute inset-0 h-full w-full object-cover transition-opacity duration-700 max-md:object-[42%_50%]"
-              style={{ opacity: phase === p ? 1 : 0 }}
-            />
-          ))}
-          <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_55%,transparent_30%,rgb(11_16_23/0.7))]" />
-        </div>
-      )}
+      {/* First person with the tablet: the showroom around it (Mariam and the models, the clip's
+          last frame), in its day, evening or night light by the site clock. */}
+      {scene === "tablet" && <AssistantRoom phase={phase} look={lookAt ? lookAt.at.x / 100 : null} intro={clipOut} onSway={sway} />}
       {(scene === "handover" || (scene === "tablet" && clipOut)) && HANDOVER_CLIP && (
-        <div className={`absolute inset-0 ${scene === "tablet" ? "clip-out" : "assistant-fade-in"}`}>
+        <div className={`absolute inset-0 ${scene === "tablet" ? "clip-out" : "clip-in"}`}>
           <Clip name={HANDOVER_CLIP} onEnd={fromHandover} className="sun-img max-md:object-[42%_50%]" />
           <span className="sun-tint" aria-hidden />
         </div>
       )}
       {scene === "tablet" && (
-        <div className="tablet-dock absolute inset-x-0 top-[78px] flex justify-center md:inset-0 md:items-center md:px-4 md:pb-4 md:pt-24">
+        <div ref={dock} className="tablet-dock absolute inset-x-0 flex justify-center md:inset-0 md:items-end md:px-4 md:pb-5">
           <AssistantTablet
             lang={lang}
             view={tab.view}
@@ -503,6 +519,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
             onFloor={onTabFloor}
             onUnit={onTabUnit}
             onReplay={onReplay}
+            onLook={setHovered}
           />
         </div>
       )}
@@ -540,7 +557,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         </div>
       )}
 
-      {(scene === "entry" || scene === "greet" || scene === "handover") && (
+      {(scene === "entry" || scene === "handover") && (
         <button type="button" onClick={() => takeTablet(false)} className="btn btn-glass btn-sm absolute right-4 top-20 z-20 md:right-8 md:top-28">
           {t(UI.skip)}
         </button>
@@ -551,16 +568,57 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 }
 
-/** A one-off clip over the showroom frame (walk-in, greeting, hand-over). Missing or blocked: skip it. */
+/**
+ * A one-off clip (walk-in, hand-over). It never holds the visit on a still frame: missing,
+ * blocked, or stalled (no progress for STALL_MS while the page is in view) it ends at once.
+ * A page opened in the background waits; the clip resumes when the page is shown.
+ */
+const STALL_MS = 2500;
+
 function Clip({ name, onEnd, className = "" }: { name: string; onEnd: () => void; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const done = useRef(false);
+  const end = useRef(onEnd);
   useEffect(() => {
-    ref.current?.play().catch(() => onEnd());
+    end.current = onEnd;
   }, [onEnd]);
+  const finish = useCallback(() => {
+    if (done.current) return;
+    done.current = true;
+    end.current();
+  }, []);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    done.current = false;
+    let last = -1;
+    let since = performance.now();
+    const start = () => {
+      since = performance.now();
+      if (!document.hidden) v.play().catch(finish);
+    };
+    const watch = window.setInterval(() => {
+      if (done.current) return window.clearInterval(watch);
+      const now = performance.now();
+      if (document.hidden || v.currentTime > last + 0.01) {
+        last = v.currentTime;
+        since = now;
+      } else if (now - since > STALL_MS) finish();
+    }, 250);
+    const onShow = () => !document.hidden && !done.current && v.paused && start();
+    document.addEventListener("visibilitychange", onShow);
+    start();
+    return () => {
+      // Taken off the stage (skipped): the play() it leaves behind must not end the scene again.
+      done.current = true;
+      window.clearInterval(watch);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [finish]);
   return (
-    <video ref={ref} muted playsInline preload="auto" onEnded={onEnd} aria-hidden className={`absolute inset-0 h-full w-full object-cover ${className}`}>
+    <video ref={ref} muted playsInline preload="auto" onEnded={finish} onError={finish} aria-hidden className={`absolute inset-0 h-full w-full object-cover ${className}`}>
       <source src={withBase(`/assistant/${name}.webm`)} type="video/webm" />
-      <source src={withBase(`/assistant/${name}.mp4`)} type="video/mp4" onError={onEnd} />
+      <source src={withBase(`/assistant/${name}.mp4`)} type="video/mp4" onError={finish} />
     </video>
   );
 }

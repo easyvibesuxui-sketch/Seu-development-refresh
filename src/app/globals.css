@@ -2673,20 +2673,26 @@ body:has(.presentation) .call-fab {
   perspective: 1900px;
 }
 
-/* The tablet is where the visit runs, with Mariam's conversation on it: on phones it fills the
-   screen under the top bar (the conversation under the picture), from tablets up it is a wide
-   landscape screen (the conversation beside the picture). */
+/* The tablet is where the visit runs, with Mariam's conversation on it, held low so the room
+   (Mariam and the models) stays in view above and beside it. On phones it fills the screen below
+   a band of the room (the conversation under the picture); from tablets up it is a landscape
+   screen at the bottom, about 62% of the width (the conversation beside the picture).
+   AssistantRoom's tabletTop() mirrors these sizes. */
 .tablet-dock {
+  --dock-top: calc(78px + clamp(64px, 14svh, 130px));
   --tablet-ratio: auto;
   --tablet-w: calc(100vw - 16px);
-  --tablet-h: calc(100svh - 78px - 8px);
+  --tablet-h: calc(100svh - var(--dock-top) - 8px);
+  top: var(--dock-top);
+  will-change: transform;
 }
 
 @media (min-width: 768px) {
   .tablet-dock {
-    --tablet-ratio: 3 / 2;
-    --tablet-w: min(1240px, calc(100vw - 64px), calc((100svh - 120px) * 1.5));
+    --tablet-ratio: 16 / 10;
+    --tablet-w: min(max(62vw, 760px), calc(100vw - 64px), 1080px, calc((100svh - 200px) * 1.6));
     --tablet-h: auto;
+    top: 0;
   }
 }
 
@@ -2739,16 +2745,25 @@ body:has(.presentation) .call-fab {
   }
 }
 
-/* The hand-over clip's last frame melts into the blurred room behind the tablet. */
+/* The hand-over clip comes in over the end of the walk-in, and its last frame dissolves into the
+   room (the same frame without the tablet) as the live tablet rises. */
+.clip-in {
+  animation: clip-in 0.5s ease both;
+}
+
+@keyframes clip-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .clip-out {
-  animation: clip-out 0.85s cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: clip-out 0.6s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 @keyframes clip-out {
   to {
     opacity: 0;
-    filter: blur(16px) brightness(0.5) saturate(0.9);
-    transform: scale(1.08);
   }
 }
 
@@ -2795,9 +2810,49 @@ body:has(.presentation) .call-fab {
   box-shadow: inset 0 0 1px 1px rgb(80 120 160 / 0.4);
 }
 
-.backdrop-blur-scene {
-  filter: blur(16px) brightness(0.5) saturate(0.9);
-  transform: scale(1.08);
+/* ---------- The showroom around the tablet (AssistantRoom) ---------- */
+/* Placed and moved from script; a light depth of field (the tablet in the hands is in focus),
+   and its lower edge fades into the dark under the arms when the room sits high. */
+.room {
+  position: absolute;
+  transform-origin: 0 0;
+  will-change: transform;
+  touch-action: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+  animation: room-focus 1.4s ease 0.2s both;
+}
+
+@keyframes room-focus {
+  from {
+    filter: none;
+  }
+  to {
+    filter: blur(1.5px);
+  }
+}
+
+@media (max-width: 767px) {
+  .room {
+    animation: none;
+  }
+}
+
+.room__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  transition: opacity 0.7s ease;
+}
+
+.room__vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(130% 100% at 50% 35%, transparent 55%, rgb(11 16 23 / 0.45));
 }
 
 /* ---------- Hologram block on the tablet ---------- */
@@ -2945,8 +3000,16 @@ body:has(.presentation) .call-fab {
 
 @media (prefers-reduced-motion: reduce) {
   .tablet[data-state],
+  .clip-in,
   .clip-out {
     animation: none;
+  }
+  .room {
+    animation: none;
+    filter: blur(1.5px);
+  }
+  .room__img {
+    transition: none;
   }
   .holo__canvas,
   .holo__glow {

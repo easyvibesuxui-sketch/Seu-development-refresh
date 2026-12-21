@@ -54,13 +54,19 @@ Critical: Mariam is one person in every frame.
 |-----------|--------------------------------------------------|---------------------------------------------|
 | door      | `assistant/door.jpg`                             | Come in (starts the walk-in), pick ქარ/EN    |
 | walk-in   | `assistant/entry.(webm/mp4)` door → showroom     | Skip                                        |
-| greet     | `assistant/greet.(webm/mp4)` on the showroom     | Skip                                        |
 | handover  | `HANDOVER_CLIP` (Mariam holds out the tablet)    | Skip                                        |
-| tablet    | live tablet over the blurred showroom            | Everything else (below)                     |
+| tablet    | live tablet in the showroom (`AssistantRoom`)    | Everything else (below)                     |
 | drawer    | `AssistantFloorDrawer`: floor plan → apartment   | Open a flat, request a call (inline form)   |
 
-Owner decision (AIL-206): Mariam hands over the tablet right after her greeting, and the whole
-visit runs on it. The tablet screen has two parts: on the left what is shown (`TabletView`:
+Owner decision (AIL-261): the visit never stops on the greeting. Mariam's greeting voice starts
+with the walk-in and runs on while she hands over the tablet (about 10 s from "Come in" to the
+tablet, the voice ends shortly after); her next line waits until the greeting has finished. The
+standing greeting clips (`greet`, lip-synced `greet-ka`) are no longer played and stay in
+`public/assistant/` for a later one-take Kling clip. Every clip (`Clip` in
+`AssistantExperience.tsx`) ends on its own if it is missing, blocked or makes no progress for
+2.5 s while the page is in view; a page opened in a background tab waits and continues once shown.
+
+Owner decision (AIL-206): Mariam hands over the tablet, and the whole visit runs on it. The tablet screen has two parts: on the left what is shown (`TabletView`:
 the three projects as cards, the Varketili block as a hologram and its open floor, or a
 finished project's film with its facts), on the right (under it on a phone) the conversation
 with Mariam: her words, the quick replies and the question field. There is no separate chat
@@ -94,8 +100,8 @@ To plug in an AI, implement `ChatEngine.reply` with a request to a server that r
 
 ## The tablet (Varketili)
 
-After the greeting Mariam hands the visitor the tablet (`AssistantTablet.tsx`) and the scene
-turns first person, the showroom blurred behind it. The Varketili card, a quick reply or a chat
+Mariam hands the visitor the tablet (`AssistantTablet.tsx`) and the scene turns first person:
+the visitor stands in the showroom holding it (`AssistantRoom.tsx`, below). The Varketili card, a quick reply or a chat
 answer that names a floor brings up the block's hologram (and lifts that floor out).
 
 - **Handover clip.** `HANDOVER_CLIP` in `src/data/assistant.ts` = `handover`
@@ -103,9 +109,19 @@ answer that names a floor brings up the block's hologram (and lifts that floor o
   audio): first frame Mariam in the showroom holding the tablet, last frame the visitor's two hands
   holding it, thumbs on the edge (face checked frame by frame, AIL-188). It is one daylight clip;
   `sun-img` + `sun-tint` grade it for evening and night by the site clock. Reduced motion skips it
-  and the tablet rises into view with the CSS animation. Behind the tablet the clip's last frame
-  without the tablet (`TABLET_BACKDROP`, Kling Image 4.0 day / dusk / night versions) crossfades
-  with the site clock's phase.
+  and the tablet rises into view with the CSS animation.
+- **The room around the tablet** (`AssistantRoom.tsx`, owner AIL-261: the projects stay visible,
+  first person as in a real office). The clip's last frame without the tablet (`TABLET_BACKDROP`,
+  Kling Image 4.0 day / dusk / night versions, crossfading with the site clock's phase) is shown
+  sharp but for a light depth of field (1.5 px), at normal brightness with a light vignette. The
+  tablet is held low: on a computer about 62% of the width (16:10, at most 1080 px) at the bottom
+  edge, so Mariam and the three models stay in view above and beside it; on a phone it fills the
+  screen below a band of the room. The room takes over from the clip's last frame and the view
+  dips to the tablet. The mouse turns the view a little (the room pans, eased) and the tablet
+  trails the turn; on a phone the device tilt (where the browser allows it) or a drag on the room
+  turns it. Pointing at or opening a project turns the view towards its model (`MODELS[].at.x`:
+  Green Yard left, Varketili centre, Vasilisko right). Reduced motion: the room stands still.
+  `tabletTop()` mirrors the `.tablet-dock` sizes in globals.css.
 - **Hologram.** `HoloBlock.tsx`: the block as a stack of cyan floors (CSS 3D, scanline faces, an
   emitter of rings), turning slowly. Pointing at a floor lights it and names it with its free
   flats; a click lifts it out of the stack and opens it. Drag turns the stack (and tips it with a
@@ -159,8 +175,8 @@ The voice CDN is unreachable from the development container, so work that needs 
 recordings runs on GitHub Actions: edit `media/job.json` (`probe`, `trim`, `lipsync`, see
 `scripts/media.py`) and push; `.github/workflows/media.yml` commits the results back
 (`media/out/probe.json`, cut lines in `public/assistant/voice/`, synced clips in
-`public/assistant/`). Lip sync is Wav2Lip (GAN weights) on the greeting clip; a language with
-a synced clip is listed in `SYNCED_GREETING`.
+`public/assistant/`). Lip sync is Wav2Lip (GAN weights) on the greeting clip (`greet-ka`, not
+played since AIL-261).
 
 ## Virtual tour (apartment profile)
 

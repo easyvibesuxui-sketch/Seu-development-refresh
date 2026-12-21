@@ -20,7 +20,7 @@ const fill: Record<Unit["status"], string> = {
 export type TabletView = "projects" | "block" | "film";
 
 /*
- * The tablet Mariam hands over right after her greeting, seen first person: held in both hands,
+ * The tablet Mariam hands over as she greets the visitor, seen first person: held in both hands,
  * pressed with their thumbs (the mouse pointer stays as it is). It is where the visit is run:
  * the projects, the block as a hologram, a floor's plan and a finished project's film on the
  * left, and the conversation with Mariam (her words, the quick replies, the question field)
@@ -50,6 +50,7 @@ export default function AssistantTablet({
   onFloor,
   onUnit,
   onReplay,
+  onLook,
 }: {
   lang: Lang;
   view: TabletView;
@@ -70,6 +71,8 @@ export default function AssistantTablet({
   onFloor: (floor: number | null) => void;
   onUnit: (u: Unit) => void;
   onReplay: () => void;
+  /** A project pointed at (hover or keyboard focus) or let go: the view in the room turns to its model. */
+  onLook?: (id: string | null) => void;
 }) {
   const t = (l: { ka: string; en: string }) => l[lang];
   const screenRef = useRef<HTMLDivElement>(null);
@@ -132,7 +135,7 @@ export default function AssistantTablet({
         <span aria-hidden className="tablet__camera" />
         <div
           ref={screenRef}
-          className="tablet__screen grid grid-rows-[minmax(0,1fr)_minmax(0,46%)] md:grid-cols-[minmax(0,1fr)_clamp(270px,31%,350px)] md:grid-rows-1"
+          className="tablet__screen grid grid-rows-[minmax(0,1fr)_minmax(0,46%)] md:grid-cols-[minmax(0,1fr)_clamp(285px,34%,360px)] md:grid-rows-1"
           data-cursor="native"
           role="region"
           aria-label={lang === "ka" ? "პლანშეტი" : "Tablet"}
@@ -208,6 +211,10 @@ export default function AssistantTablet({
                         <button
                           type="button"
                           onClick={() => onProject(m)}
+                          onPointerEnter={(e) => e.pointerType === "mouse" && onLook?.(m.id)}
+                          onPointerLeave={() => onLook?.(null)}
+                          onFocus={() => onLook?.(m.id)}
+                          onBlur={() => onLook?.(null)}
                           className="group block w-full overflow-hidden rounded-[16px] bg-white/5 text-left ring-1 ring-white/15 transition hover:bg-white/10 hover:ring-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                         >
                           <span className="block overflow-hidden">

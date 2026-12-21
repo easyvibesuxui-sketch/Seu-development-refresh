@@ -223,20 +223,14 @@ export const LINES = {
 } satisfies Record<string, Line>;
 
 /**
- * Greeting clips whose lips follow the recorded greeting (made in media/job.json); a language
- * without one plays the plain greeting clip.
- */
-export const SYNCED_GREETING: Partial<Record<Lang, string>> = { ka: "greet-ka" };
-
-/**
  * Mariam walking up and handing over the tablet (`public/assistant/<name>.webm|mp4`, Kling 3.0,
  * her element, first frame her in the showroom, last frame the visitor's hands holding it),
- * played right after her greeting. One daylight clip, graded by the site clock
+ * played right after the walk-in while her greeting goes on. One daylight clip, graded by the site clock
  * for evening and night. Null skips it and the tablet simply rises into view.
  */
 export const HANDOVER_CLIP: string | null = "handover";
 
-/** The showroom behind the tablet, the clip's last frame without the tablet, per time of day. */
+/** The showroom around the tablet, the clip's last frame without the tablet, per time of day (AssistantRoom). */
 export const TABLET_BACKDROP = { day: "/assistant/tablet-bg-day.jpg", dusk: "/assistant/tablet-bg-dusk.jpg", night: "/assistant/tablet-bg-night.jpg" } as const;
 
 export type LineId = keyof typeof LINES;
