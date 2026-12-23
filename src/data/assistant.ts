@@ -12,7 +12,7 @@ export type Line = Record<Lang, string>;
 
 export const ASSISTANT_NAME: Line = { ka: "მარიამი", en: "Mariam" };
 
-/** The scale models in the showroom, placed on the showroom frame in percent. */
+/** The scale models in the showroom: the middle of each model on room-wide-day.jpg, in percent. */
 export type Model = {
   id: string;
   project: string;
@@ -36,7 +36,7 @@ export const MODELS: Model[] = [
     project: "green-yard",
     name: { ka: "SEU Green Yard", en: "SEU Green Yard" },
     note: { ka: "დასრულებული · ანა პოლიტკოვსკაიას ქ. 32", en: "Finished · 32 Anna Politkovskaya St" },
-    at: { x: 14, y: 47 },
+    at: { x: 25.8, y: 49 },
     card: "/assistant/film-green-yard.jpg",
     href: "/projects/green-yard/",
     film: "/assistant/film-green-yard",
@@ -47,7 +47,7 @@ export const MODELS: Model[] = [
     project: "varketili",
     name: { ka: "SEU ვარკეთილი", en: "SEU Varketili" },
     note: { ka: "მიმდინარე · ფერადი შენდება, თეთრი დაგეგმილია", en: "Ongoing · colour is under way, white is planned" },
-    at: { x: 54, y: 52 },
+    at: { x: 53.5, y: 57 },
     closeup: "/assistant/maquette-varketili.jpg",
     card: "/assistant/maquette-varketili.jpg",
     href: "/projects/varketili/",
@@ -57,7 +57,7 @@ export const MODELS: Model[] = [
     project: "vasilisko",
     name: { ka: "SEU ვასილისკო", en: "SEU Vasilisko" },
     note: { ka: "დასრულებული · საბურთალო", en: "Finished · Saburtalo" },
-    at: { x: 87, y: 47 },
+    at: { x: 73.8, y: 51 },
     card: "/assistant/film-vasilisko.jpg",
     href: "/projects/vasilisko/",
     film: "/assistant/film-vasilisko",
@@ -223,15 +223,40 @@ export const LINES = {
 } satisfies Record<string, Line>;
 
 /**
- * Mariam walking up and handing over the tablet (`public/assistant/<name>.webm|mp4`, Kling 3.0,
- * her element, first frame her in the showroom, last frame the visitor's hands holding it),
- * played right after the walk-in while her greeting goes on. One daylight clip, graded by the site clock
- * for evening and night. Null skips it and the tablet simply rises into view.
+ * The intro in one take (`public/assistant/<name>.webm|mp4`, Kling 2.5, 10 s, 1600 x 890): from the
+ * door (its first frame is door.jpg) the visitor walks in, Mariam comes up greeting and hands over
+ * the tablet; the last frame is the visitor's hands holding it. Her greeting voice starts with it.
+ * One daylight clip, eased into the site clock's evening or night grade as it plays. Null skips
+ * it and the tablet simply rises into view.
  */
-export const HANDOVER_CLIP: string | null = "handover";
+export const INTRO_CLIP: string | null = "walkin-greet-handover";
 
-/** The showroom around the tablet, the clip's last frame without the tablet, per time of day (AssistantRoom). */
-export const TABLET_BACKDROP = { day: "/assistant/tablet-bg-day.jpg", dusk: "/assistant/tablet-bg-dusk.jpg", night: "/assistant/tablet-bg-night.jpg" } as const;
+/**
+ * The showroom around the tablet (AssistantRoom): the same room as the intro's last frame, wider to
+ * the left and right (Kling stills, 3104 x 1312), per time of day, all three with the same layout.
+ */
+export const ROOM_WIDE = {
+  src: { day: "/assistant/room-wide-day.jpg", dusk: "/assistant/room-wide-dusk.jpg", night: "/assistant/room-wide-night.jpg" },
+  ratio: 3104 / 1312,
+} as const;
+
+/**
+ * Where the intro's last frame sits inside the wide room, in percent of room-wide-day.jpg. The
+ * Mariam clips in the room share that framing (16:9; it is the old tablet-bg-day.jpg at 1600 x 900,
+ * kept in git history before AIL-282). Registered with SIFT + RANSAC, refined with ECC (correlation
+ * 0.99): scale 1.2438, rotation under 0.05 degrees, top-left at 552.8, 142.0 px of 3104 x 1312.
+ */
+export const CLIP_FRAME = { left: 17.81, top: 10.82, width: 64.11, height: 85.32 } as const;
+
+/** Mariam's place across room-wide-day.jpg (the middle of her head), in percent. */
+export const MARIAM_X = 37;
+
+/**
+ * Mariam presenting a model from her rest pose and back to it, played in the room at CLIP_FRAME
+ * when the project opens on the tablet (Kling 2.5, 5 s, daylight only). Green Yard and Vasilisko
+ * have none yet: the view only turns to their models.
+ */
+export const TURN_CLIPS: Partial<Record<string, string>> = { varketili: "turn-varketili" };
 
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);

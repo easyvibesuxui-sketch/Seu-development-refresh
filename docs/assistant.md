@@ -52,17 +52,19 @@ Critical: Mariam is one person in every frame.
 
 | Scene     | Media                                            | What the visitor can do                     |
 |-----------|--------------------------------------------------|---------------------------------------------|
-| door      | `assistant/door.jpg`                             | Come in (starts the walk-in), pick ქარ/EN    |
-| walk-in   | `assistant/entry.(webm/mp4)` door → showroom     | Skip                                        |
-| handover  | `HANDOVER_CLIP` (Mariam holds out the tablet)    | Skip                                        |
+| door      | `assistant/door.jpg`                             | Come in (starts the intro), pick ქარ/EN      |
+| intro     | `INTRO_CLIP`: walk-in, greeting, hand-over       | Skip                                        |
 | tablet    | live tablet in the showroom (`AssistantRoom`)    | Everything else (below)                     |
 | drawer    | `AssistantFloorDrawer`: floor plan → apartment   | Open a flat, request a call (inline form)   |
 
-Owner decision (AIL-261): the visit never stops on the greeting. Mariam's greeting voice starts
-with the walk-in and runs on while she hands over the tablet (about 10 s from "Come in" to the
-tablet, the voice ends shortly after); her next line waits until the greeting has finished. The
-standing greeting clips (`greet`, lip-synced `greet-ka`) are no longer played and stay in
-`public/assistant/` for a later one-take Kling clip. Every clip (`Clip` in
+Owner decision (AIL-261): the visit never stops on the greeting. Since AIL-282 the intro is one
+take (`INTRO_CLIP` = `walkin-greet-handover`, Kling 2.5, 10 s, 1600 x 890, no audio): its first
+frame is `door.jpg` (framed the same way, so it starts on the door still), the doors open, Mariam
+walks up greeting and hands over the tablet, and its last frame is the visitor's hands holding it.
+Mariam's greeting voice starts with the clip; her next line waits until the greeting has
+finished. The clip starts with daylight and eases into the site clock's evening or night grade
+(`sun-img` + `sun-tint`, `.intro-grade`) as she walks up. The standing greeting clips (`greet`,
+lip-synced `greet-ka`) are no longer played. Every clip (`Clip` in
 `AssistantExperience.tsx`) ends on its own if it is missing, blocked or makes no progress for
 2.5 s while the page is in view; a page opened in a background tab waits and continues once shown.
 
@@ -104,23 +106,33 @@ Mariam hands the visitor the tablet (`AssistantTablet.tsx`) and the scene turns 
 the visitor stands in the showroom holding it (`AssistantRoom.tsx`, below). The Varketili card, a quick reply or a chat
 answer that names a floor brings up the block's hologram (and lifts that floor out).
 
-- **Handover clip.** `HANDOVER_CLIP` in `src/data/assistant.ts` = `handover`
-  (`public/assistant/handover.webm|mp4`, Kling 3.0 image-to-video with Mariam's element, 5 s, no
-  audio): first frame Mariam in the showroom holding the tablet, last frame the visitor's two hands
-  holding it, thumbs on the edge (face checked frame by frame, AIL-188). It is one daylight clip;
-  `sun-img` + `sun-tint` grade it for evening and night by the site clock. Reduced motion skips it
-  and the tablet rises into view with the CSS animation.
+- **Intro clip.** The hand-over is the end of the one-take intro (above). Reduced motion skips
+  it and the tablet rises into view with the CSS animation.
 - **The room around the tablet** (`AssistantRoom.tsx`, owner AIL-261: the projects stay visible,
-  first person as in a real office). The clip's last frame without the tablet (`TABLET_BACKDROP`,
-  Kling Image 4.0 day / dusk / night versions, crossfading with the site clock's phase) is shown
-  sharp but for a light depth of field (1.5 px), at normal brightness with a light vignette. The
+  first person as in a real office). `ROOM_WIDE`: the room of the intro's last frame, wider to the
+  left and right (Kling Image 3.0 omni, 3104 x 1312, day / dusk / night with the same layout,
+  crossfading with the site clock's phase), shown sharp but for a light depth of field (1.5 px),
+  at normal brightness with a light vignette. Mariam and the models are as large as in the intro's
+  frame; the rest of the still is room to turn (on a computer about 0.37 of the screen width each
+  way, on a phone the whole still). `CLIP_FRAME` is where the intro's last frame (the old
+  `tablet-bg-day.jpg`, 16:9) sits inside `room-wide-day.jpg`, in percent: registered with SIFT +
+  RANSAC and refined with ECC (scale 1.2438, no rotation). The
   tablet is held low: on a computer about 62% of the width (16:10, at most 1080 px) at the bottom
   edge, so Mariam and the three models stay in view above and beside it; on a phone it fills the
-  screen below a band of the room. The room takes over from the clip's last frame and the view
-  dips to the tablet. The mouse turns the view a little (the room pans, eased) and the tablet
+  screen below a band of the room. The room takes over from the clip's last frame (`CLIP_FRAME`
+  scaled up to cover the screen as the clip did) and the view dips to the tablet. The mouse turns the view a little (the room pans, eased) and the tablet
   trails the turn; on a phone the device tilt (where the browser allows it) or a drag on the room
-  turns it. Pointing at or opening a project turns the view towards its model (`MODELS[].at.x`:
-  Green Yard left, Varketili centre, Vasilisko right). Reduced motion: the room stands still.
+  turns it. Pointing at or opening a project turns the view towards its model (`MODELS[].at.x`,
+  measured on `room-wide-day.jpg`: Green Yard left, Varketili centre, Vasilisko right). Reduced
+  motion: the room stands still.
+- **Mariam presents a model** (`TURN_CLIPS`, AIL-282). Opening Varketili (its card, a quick reply
+  or a chat answer that opens its block) plays `turn-varketili` (Kling 2.5, 5 s, from her rest
+  pose back to it) once in the room, at `CLIP_FRAME` over the wide still, cross-faded in and out
+  in 0.4 s with feathered edges; meanwhile the view turns to Varketili and holds there (on a phone
+  halfway between Mariam and the model, so both stay in view). Daylight only: at dusk and night,
+  with reduced motion or in a hidden page it is skipped, because the daylight take does not sit in
+  the evening or night still without regrading the art. Green Yard and Vasilisko have no clip yet
+  (the takes made for them point at Varketili); the view only turns to their models.
   `tabletTop()` mirrors the `.tablet-dock` sizes in globals.css.
 - **Hologram.** `HoloBlock.tsx`: the block as a stack of cyan floors (CSS 3D, scanline faces, an
   emitter of rings), turning slowly. Pointing at a floor lights it and names it with its free

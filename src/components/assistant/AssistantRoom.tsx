@@ -1,31 +1,41 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { withBase } from "@/data/projects";
-import { TABLET_BACKDROP } from "@/data/assistant";
+import { CLIP_FRAME, MARIAM_X, ROOM_WIDE } from "@/data/assistant";
 
 /*
  * The showroom around the tablet, first person, as if standing in it: Mariam and the three scale
- * models stay in view above and beside the tablet, only a touch out of focus. The room is the
- * Kling still of the hand-over clip's last frame (day, evening or night by the site clock); code
- * only places and moves it.
+ * models stay in view above and beside the tablet, only a touch out of focus. The room is a wide
+ * Kling still of the room the intro ends in (day, evening or night by the site clock), wider than
+ * the screen so the view can turn left and right; code only places and moves it.
  *
- * - Taking the tablet: the room starts where the clip left it and the view dips to the tablet.
- * - Looking around: on a computer the mouse turns the view a little (the room pans, eased) and the
- *   tablet in the hands lags behind the turn; on a phone the device tilt turns it where the browser
+ * - Taking the tablet: the room starts where the intro clip left it (its frame inside the wide
+ *   still, CLIP_FRAME) and the view dips to the tablet.
+ * - Looking around: on a computer the mouse turns the view (the room pans, eased) and the tablet
+ *   in the hands lags behind the turn; on a phone the device tilt turns it where the browser
  *   allows it, and a drag on the room does the same.
  * - `look` turns the view towards one model (its place across the still, 0..1) while that project
- *   is pointed at or open on the tablet.
+ *   is pointed at or open on the tablet; `hold` turns it there and keeps it there whatever the
+ *   mouse, tilt or drag do (while Mariam presents that model; on a phone, whose view is narrow,
+ *   it stops halfway between her and the model so both stay in view).
+ * - `children` are laid over the still, moving with it (Mariam's clips, placed at CLIP_FRAME).
  * - Reduced motion: the room stands still.
  */
 
-/** tablet-bg-*.jpg are 1600 x 900. */
-const BG_RATIO = 16 / 9;
+/** The wide stills' shape (3104 x 1312). */
+const BG_RATIO = ROOM_WIDE.ratio;
+/** The intro clip's shape (1600 x 890): its last frame covers the screen as the room takes over. */
+const CLIP_RATIO = 1600 / 890;
+/** The intro's last frame inside the still (shares of its width and height). */
+const FRAME = { x: CLIP_FRAME.left / 100, y: CLIP_FRAME.top / 100, w: CLIP_FRAME.width / 100, h: CLIP_FRAME.height / 100 };
 /** Heights on the still (share of its height): the top of Mariam's head and the middle of the models. */
-const HEAD_Y = 0.17;
-const MODELS_Y = 0.52;
+const HEAD_Y = 0.255;
+const MODELS_Y = 0.552;
 /** Where the view rests across the still on a phone (between Mariam and the middle model). */
-const PHONE_X = 0.4;
+const PHONE_X = 0.435;
+/** On a computer the intro's frame is this many screen widths wide, as before the room was widened. */
+const FRAME_VW = 1.12;
 
 /** The tablet's top edge, mirroring `.tablet-dock` in globals.css. */
 export function tabletTop(vw: number, vh: number) {
@@ -46,7 +56,8 @@ function layout(vw: number, vh: number): Box {
     const left = Math.min(0, Math.max(vw - w, vw / 2 - PHONE_X * w));
     return { w, h, left, top: 64 - HEAD_Y * h, minX: vw - w - left, maxX: -left, panY: 0, phone: true };
   }
-  const w = vw * 1.12;
+  // Mariam and the models as large as in the intro's frame; the rest of the still is room to turn.
+  const w = (vw * FRAME_VW) / FRAME.w;
   const h = w / BG_RATIO;
   const top = Math.min(0, Math.max(top0 - MODELS_Y * h, 12 - HEAD_Y * h));
   const left = (vw - w) / 2;
@@ -58,20 +69,26 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export default function AssistantRoom({
   phase,
   look,
+  hold = null,
   intro,
   onSway,
+  children,
 }: {
   phase: "day" | "dusk" | "night";
   /** The model to face, as its place across the still (0..1), or null. */
   look: number | null;
-  /** True when the room takes over from the hand-over clip's last frame. */
+  /** The model to turn to and stay on, over the mouse, tilt and drag (0..1), or null. */
+  hold?: number | null;
+  /** True when the room takes over from the intro clip's last frame. */
   intro: boolean;
   /** Moves the tablet in the hands (px) as it trails the turn; 0, 0 at rest. */
   onSway: (x: number, y: number) => void;
+  children?: ReactNode;
 }) {
   const room = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null);
   const lookRef = useRef(look);
+  const holdRef = useRef(hold);
   const wake = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -83,8 +100,9 @@ export default function AssistantRoom({
 
   useEffect(() => {
     lookRef.current = look;
+    holdRef.current = hold;
     wake.current();
-  }, [look]);
+  }, [look, hold]);
 
   useEffect(() => {
     const el = room.current;
@@ -107,15 +125,31 @@ export default function AssistantRoom({
     let tilt = 0;
     let lookAim: number | null = null;
 
-    // The hand-over clip's last frame fills the viewport (cover, as the clip): start from it.
-    const cw = Math.max(vw, vh * BG_RATIO);
-    const ch = cw / BG_RATIO;
-    const from = { s: cw / box.w, x: (vw - cw) * (box.phone ? 0.42 : 0.5) - box.left, y: (vh - ch) / 2 - box.top };
+    // The intro clip's last frame fills the viewport (cover): start with the still's matching
+    // frame scaled up over it, the frame's width on the clip's width, centred on it vertically.
+    const cw = Math.max(vw, vh * CLIP_RATIO);
+    const ch = cw / CLIP_RATIO;
+    const s0 = cw / (FRAME.w * box.w);
+    const from = {
+      s: s0,
+      x: (vw - cw) * (box.phone ? 0.42 : 0.5) - box.left - s0 * FRAME.x * box.w,
+      y: (vh - ch) / 2 + ch / 2 - box.top - s0 * (FRAME.y + FRAME.h / 2) * box.h,
+    };
     let t0 = intro ? performance.now() + 200 : -Infinity;
     const INTRO_MS = 1400;
 
     const towards = (frac: number) => clamp(vw / 2 - (box.left + frac * box.w), box.minX, box.maxX);
     const update = () => {
+      const held = holdRef.current;
+      if (held !== null) {
+        aim.x = towards(box.phone ? (held + MARIAM_X / 100) / 2 : held);
+        aim.y = 0;
+        // A phone keeps this view as the resting point a drag or tilt starts from afterwards
+        // (and does not turn again to the model it is already facing when the hold ends).
+        if (box.phone) drag = aim.x - tilt;
+        lookAim = lookRef.current;
+        return;
+      }
       const l = lookRef.current;
       if (l !== lookAim) {
         lookAim = l;
@@ -173,6 +207,10 @@ export default function AssistantRoom({
     };
     const onDrag = (e: PointerEvent) => {
       if (!start) return;
+      if (holdRef.current !== null) {
+        start = { x: e.clientX, d: drag };
+        return;
+      }
       drag = clamp(start.d + (e.clientX - start.x), box.minX - tilt, box.maxX - tilt);
       go();
     };
@@ -211,8 +249,9 @@ export default function AssistantRoom({
       {box && (
         <div ref={room} className="room" style={{ width: box.w, height: box.h, left: box.left, top: box.top }}>
           {(["day", "dusk", "night"] as const).map((p) => (
-            <img key={p} src={withBase(TABLET_BACKDROP[p])} alt="" draggable={false} className="room__img" style={{ opacity: phase === p ? 1 : 0 }} />
+            <img key={p} src={withBase(ROOM_WIDE.src[p])} alt="" draggable={false} className="room__img" style={{ opacity: phase === p ? 1 : 0 }} />
           ))}
+          {children}
         </div>
       )}
       <div className="room__vignette" />

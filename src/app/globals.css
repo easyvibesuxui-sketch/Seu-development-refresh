@@ -2745,13 +2745,24 @@ body:has(.presentation) .call-fab {
   }
 }
 
-/* The hand-over clip comes in over the end of the walk-in, and its last frame dissolves into the
-   room (the same frame without the tablet) as the live tablet rises. */
-.clip-in {
-  animation: clip-in 0.5s ease both;
+/* The intro clip starts on the door still with its daylight look and eases into the site clock's
+   evening or night grade (.sun-img, .sun-tint) as Mariam walks up; its last frame dissolves into
+   the room (the same frame without the tablet) as the live tablet rises. */
+.sun-img.intro-grade {
+  animation: intro-grade-img 4s ease 1.5s both;
 }
 
-@keyframes clip-in {
+@keyframes intro-grade-img {
+  from {
+    filter: none;
+  }
+}
+
+.sun-tint.intro-grade {
+  animation: intro-grade-tint 4s ease 1.5s both;
+}
+
+@keyframes intro-grade-tint {
   from {
     opacity: 0;
   }
@@ -2846,6 +2857,22 @@ body:has(.presentation) .call-fab {
   object-fit: cover;
   user-select: none;
   transition: opacity 0.7s ease;
+}
+
+/* Mariam's clip over her place in the still (placed inline at CLIP_FRAME): cross-faded in and out
+   (TURN_FADE_MS in AssistantExperience), its edges feathered into the wide still around it. */
+.room__turn {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent), linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent), linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
+  mask-composite: intersect;
+}
+
+.room__turn[data-on] {
+  opacity: 1;
 }
 
 .room__vignette {
@@ -3000,7 +3027,7 @@ body:has(.presentation) .call-fab {
 
 @media (prefers-reduced-motion: reduce) {
   .tablet[data-state],
-  .clip-in,
+  .intro-grade,
   .clip-out {
     animation: none;
   }
