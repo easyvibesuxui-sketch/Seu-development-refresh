@@ -44,7 +44,41 @@ export function tabletTop(vw: number, vh: number) {
   return vh - 20 - w / 1.6;
 }
 
-type Box = { w: number; h: number; left: number; top: number; minX: number; maxX: number; panY: number; phone: boolean };
+/*
+ * On a phone the intro clip is cropped to a narrow band of its width; the band follows Mariam as
+ * she walks up (her face's middle across the clip, as shares of its width, by clip time in s). It
+ * starts on the door still's crop and ends on the frame the room takes over from.
+ */
+const PHONE_DOOR_X = 0.42;
+const PHONE_TRACK: [number, number][] = [
+  [1.2, -1],
+  [3.2, 0.62],
+  [4.4, 0.62],
+  [5.6, 0.55],
+  [6.6, 0.5],
+  [7.5, 0.49],
+  [8.5, 0.43],
+  [9.6, 0.38],
+];
+
+/** The intro clip's horizontal crop on a phone (its object-position, 0..1) at clip time `t` (s). */
+export function introCropX(t: number, vw: number, vh: number) {
+  const band = vw / Math.max(vw, vh * CLIP_RATIO);
+  if (band >= 1) return 0.5;
+  const toCrop = (mid: number) => clamp((mid - band / 2) / (1 - band), 0, 1);
+  const keys = PHONE_TRACK.map(([at, mid]) => [at, mid < 0 ? PHONE_DOOR_X : toCrop(mid)] as const);
+  if (t <= keys[0][0]) return PHONE_DOOR_X;
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, x1] = keys[i];
+    if (t > t1) continue;
+    const [t0, x0] = keys[i - 1];
+    const p = (t - t0) / (t1 - t0);
+    return x0 + (x1 - x0) * p * p * (3 - 2 * p);
+  }
+  return keys[keys.length - 1][1];
+}
+
+type Box = { w: number; h: number; left: number; top: number; minX: number; maxX: number; panUp: number; panDown: number; phone: boolean };
 
 /** The room's resting place: the models' middle just above the tablet, Mariam's head inside the top edge. */
 function layout(vw: number, vh: number): Box {
@@ -54,14 +88,17 @@ function layout(vw: number, vh: number): Box {
     const h = Math.max((top0 - 64) / (MODELS_Y - HEAD_Y), vw / BG_RATIO);
     const w = h * BG_RATIO;
     const left = Math.min(0, Math.max(vw - w, vw / 2 - PHONE_X * w));
-    return { w, h, left, top: 64 - HEAD_Y * h, minX: vw - w - left, maxX: -left, panY: 0, phone: true };
+    return { w, h, left, top: 64 - HEAD_Y * h, minX: vw - w - left, maxX: -left, panUp: 0, panDown: 0, phone: true };
   }
   // Mariam and the models as large as in the intro's frame; the rest of the still is room to turn.
   const w = (vw * FRAME_VW) / FRAME.w;
   const h = w / BG_RATIO;
   const top = Math.min(0, Math.max(top0 - MODELS_Y * h, 12 - HEAD_Y * h));
   const left = (vw - w) / 2;
-  return { w, h, left, top, minX: left, maxX: -left, panY: vh * 0.035, phone: false };
+  // Looking up or down moves the room only as far as the still reaches: its top edge never comes
+  // below the top of the screen, its bottom edge never rises above the tablet's top.
+  const pan = vh * 0.035;
+  return { w, h, left, top, minX: left, maxX: -left, panUp: clamp(top + h - top0, 0, pan), panDown: clamp(-top, 0, pan), phone: false };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -124,6 +161,10 @@ export default function AssistantRoom({
     let drag = 0;
     let tilt = 0;
     let lookAim: number | null = null;
+    // How the view is turned, by the input, whatever the screen's width: a mouse turns it by
+    // pointing, a finger drags it and the device's tilt turns it (a phone, a touch tablet). A
+    // device with both switches to the one used last.
+    let touch = box.phone || window.matchMedia("(pointer: coarse)").matches;
 
     // The intro clip's last frame fills the viewport (cover): start with the still's matching
     // frame scaled up over it, the frame's width on the clip's width, centred on it vertically.
@@ -132,7 +173,7 @@ export default function AssistantRoom({
     const s0 = cw / (FRAME.w * box.w);
     const from = {
       s: s0,
-      x: (vw - cw) * (box.phone ? 0.42 : 0.5) - box.left - s0 * FRAME.x * box.w,
+      x: (vw - cw) * (box.phone ? introCropX(Infinity, vw, vh) : 0.5) - box.left - s0 * FRAME.x * box.w,
       y: (vh - ch) / 2 + ch / 2 - box.top - s0 * (FRAME.y + FRAME.h / 2) * box.h,
     };
     let t0 = intro ? performance.now() + 200 : -Infinity;
@@ -144,20 +185,22 @@ export default function AssistantRoom({
       if (held !== null) {
         aim.x = towards(box.phone ? (held + MARIAM_X / 100) / 2 : held);
         aim.y = 0;
-        // A phone keeps this view as the resting point a drag or tilt starts from afterwards
+        // Touch keeps this view as the resting point a drag or tilt starts from afterwards
         // (and does not turn again to the model it is already facing when the hold ends).
-        if (box.phone) drag = aim.x - tilt;
+        drag = aim.x - tilt;
         lookAim = lookRef.current;
         return;
       }
       const l = lookRef.current;
       if (l !== lookAim) {
         lookAim = l;
-        // On a phone the turn to a model becomes the new resting point a drag starts from.
-        if (l !== null && box.phone) drag = towards(l) - tilt;
+        // With touch the turn to a model becomes the new resting point a drag starts from.
+        if (l !== null) drag = towards(l) - tilt;
       }
-      if (box.phone) aim.x = clamp(drag + tilt, box.minX, box.maxX);
-      else {
+      if (touch) {
+        aim.x = clamp(drag + tilt, box.minX, box.maxX);
+        aim.y = 0;
+      } else {
         aim.x = lookAim !== null ? towards(lookAim) : mouse.x;
         aim.y = mouse.y;
       }
@@ -189,19 +232,26 @@ export default function AssistantRoom({
     if (!intro) t0 = -Infinity;
     go();
 
-    // A computer: the pointer turns the view (looking right pans the room left).
+    // A mouse: pointing turns the view (looking right pans the room left). Not on a phone's
+    // layout, whose narrow view is dragged.
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse" || box.phone) return;
+      touch = false;
       const mx = clamp((e.clientX / vw) * 2 - 1, -1, 1);
       const my = clamp((e.clientY / vh) * 2 - 1, -1, 1);
       mouse.x = -mx * box.maxX * 0.85;
-      mouse.y = -my * box.panY;
+      mouse.y = -my * (my < 0 ? box.panDown : box.panUp);
       go();
     };
-    // A phone: drag the room, or tilt the phone where the browser reports it.
+    // A finger (or, on a phone's layout, a mouse too) drags the room; the device's tilt turns it
+    // where the browser reports it. The tablet itself and the controls keep their own touches.
     let start: { x: number; d: number } | null = null;
     const onDown = (e: PointerEvent) => {
-      if (!box.phone) return;
+      if (e.pointerType === "mouse" && !box.phone) return;
+      if (e.pointerType !== "mouse" && !touch) {
+        touch = true;
+        drag = cam.x - tilt;
+      }
       start = { x: e.clientX, d: drag };
       el.setPointerCapture?.(e.pointerId);
     };
@@ -217,7 +267,7 @@ export default function AssistantRoom({
     const onUp = () => (start = null);
     let g0: number | null = null;
     const onTilt = (e: DeviceOrientationEvent) => {
-      if (!box.phone || e.gamma === null) return;
+      if (!touch || e.gamma === null) return;
       g0 ??= e.gamma;
       tilt = clamp((e.gamma - g0) / 25, -1, 1) * Math.max(box.maxX, -box.minX) * -0.8;
       go();

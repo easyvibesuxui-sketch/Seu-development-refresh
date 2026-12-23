@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { withBase } from "@/data/projects";
@@ -14,7 +14,7 @@ import { useSunLight } from "@/lib/sunClock";
 import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import AssistantFloorDrawer from "./AssistantFloorDrawer";
-import AssistantRoom from "./AssistantRoom";
+import AssistantRoom, { introCropX } from "./AssistantRoom";
 import AssistantTablet, { type TabletView } from "./AssistantTablet";
 
 type Scene = "door" | "intro" | "tablet";
@@ -27,6 +27,14 @@ const RECORDED = new Set<string>(RECORDED_ANSWERS);
 
 /** The cross-fade of Mariam's clips in the room over the still (ms), mirroring `.room__turn` in globals.css. */
 const TURN_FADE_MS = 400;
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
+const subscribeReducedMotion = (change: () => void) => {
+  const q = window.matchMedia(REDUCED_MOTION);
+  q.addEventListener("change", change);
+  return () => q.removeEventListener("change", change);
+};
 
 /**
  * The assistant's showroom, self-contained: walk in while Mariam greets you, she hands you a tablet
@@ -69,9 +77,12 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const dock = useRef<HTMLDivElement>(null);
   // The project pointed at on the tablet, which the view turns towards.
   const [hovered, setHovered] = useState<string | null>(null);
-  // Mariam presenting a model in the room: which one, and a new key for each time it plays.
-  const [turn, setTurn] = useState<{ model: string; n: number } | null>(null);
+  // Mariam presenting a model in the room: which one, and a new key for each time it plays;
+  // `leaving` once another project is picked meanwhile (the clip fades, the view is let go).
+  const [turn, setTurn] = useState<{ model: string; n: number; leaving?: boolean } | null>(null);
   const t = (l: Line) => l[lang];
+  // Reduced motion skips the intro, so the door does not load its clip (and the server render assumes it).
+  const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => true);
 
   useEffect(() => {
     still.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -155,11 +166,14 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
       if (!TURN_CLIPS[model] || still.current || phase !== "day" || document.hidden) return;
       turns.current += 1;
       const n = turns.current;
-      setTurn((x) => x ?? { model, n });
+      // One at a time; one fading away after another project was picked makes way at once.
+      setTurn((x) => (x && !x.leaving ? x : { model, n }));
     },
     [phase],
   );
   const presented = useCallback(() => setTurn(null), []);
+  /** Another project picked while Mariam presents one: her clip fades away and the view follows the pick. */
+  const leaveTurn = useCallback(() => setTurn((x) => (x && !x.leaving ? { ...x, leaving: true } : x)), []);
 
   /** A project from its card or the chat: Varketili's block as a hologram, a finished one's film. */
   const goToModel = useCallback(
@@ -171,21 +185,23 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         setTab((x) => ({ ...x, view: "block", floor: null, open: undefined }));
         say(LINES.varketili);
       } else {
+        leaveTurn();
         setTab((x) => ({ ...x, view: "film", film: m.id, floor: null, open: undefined }));
         setFilmKey((k) => k + 1);
         say(LINES.done);
       }
     },
-    [say, setHovered, present, tab.view],
+    [say, setHovered, present, leaveTurn, tab.view],
   );
 
   const toProjects = useCallback(() => {
+    leaveTurn();
     setOffer(undefined);
     setPick(null);
     setHovered(null);
     setTab((x) => ({ ...x, view: "projects", floor: null, open: undefined }));
     say(LINES.showroom);
-  }, [say, setHovered]);
+  }, [say, setHovered, leaveTurn]);
 
   /** A floor (and maybe one of its apartments) from the chat: on the hologram, then its flat in the drawer. */
   const showFloor = (p: Pick) => {
@@ -272,11 +288,14 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   // inside the wide still, which then dips to the tablet) while the live tablet rises into place,
   // so the two read as one shot. Mariam's next line waits for her greeting to finish.
   const [clipOut, setClipOut] = useState(false);
+  // The live tablet came in from the clip (its rise waits for the clip's own tablet to fade).
+  const [handoff, setHandoff] = useState(false);
   const takeTablet = useCallback(
     (fromClip: boolean) => {
       setScene("tablet");
       sayNext(LINES.tablet);
       if (!fromClip) return;
+      setHandoff(true);
       setClipOut(true);
       window.setTimeout(() => setClipOut(false), 900);
     },
@@ -323,6 +342,9 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   }, [scene, tab.view, tab.floor, pickOpen, toProjects]);
 
   const fromIntro = useCallback(() => takeTablet(true), [takeTablet]);
+  const skipIntro = useCallback(() => takeTablet(false), [takeTablet]);
+  // On a phone the intro's crop follows Mariam (AssistantRoom's introCropX); wider screens show it whole enough.
+  const introCrop = useCallback((time: number) => (window.innerWidth < 768 ? introCropX(time, window.innerWidth, window.innerHeight) : null), []);
   const onTabBlock = useCallback((block: string) => setTab((x) => ({ ...x, block, floor: null, open: undefined })), []);
   const onTabFloor = useCallback(
     (floor: number | null) => {
@@ -493,20 +515,30 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
           day, evening or night light by the site clock, and Mariam presenting a model when its
           project opens (her clip over her place in the still, cross-faded in and out). */}
       {scene === "tablet" && (
-        <AssistantRoom phase={phase} look={lookAt ? lookAt.at.x / 100 : null} hold={turnModel ? turnModel.at.x / 100 : null} intro={clipOut} onSway={sway}>
-          {turn && TURN_CLIPS[turn.model] && <TurnClip key={turn.n} name={TURN_CLIPS[turn.model]!} onDone={presented} />}
+        <AssistantRoom phase={phase} look={lookAt ? lookAt.at.x / 100 : null} hold={turnModel && !turn?.leaving ? turnModel.at.x / 100 : null} intro={clipOut} onSway={sway}>
+          {turn && TURN_CLIPS[turn.model] && <TurnClip key={turn.n} name={TURN_CLIPS[turn.model]!} leaving={!!turn.leaving} onDone={presented} />}
         </AssistantRoom>
       )}
       {/* The intro in one take: the walk-in, Mariam's greeting and the hand-over; its last frame
-          dissolves into the room. Eased into the evening or night grade as she walks up. */}
-      {(scene === "intro" || (scene === "tablet" && clipOut)) && INTRO_CLIP && (
-        <div className={`absolute inset-0 ${scene === "tablet" ? "clip-out" : ""}`}>
-          <Clip name={INTRO_CLIP} onEnd={fromIntro} className="sun-img intro-grade max-md:object-[42%_50%]" />
-          <span className="sun-tint intro-grade" aria-hidden />
+          dissolves into the room. Eased into the evening or night grade as she walks up. It loads
+          while the door is showing; if it cannot play through smoothly it gives way to the tablet,
+          as Skip does (her greeting goes on). On a phone its crop follows her. */}
+      {INTRO_CLIP && (scene === "intro" || (scene === "door" && !reduced) || (scene === "tablet" && clipOut)) && (
+        <div className={`absolute inset-0 ${scene === "door" ? "invisible" : scene === "tablet" ? "clip-out" : ""}`}>
+          <Clip
+            name={INTRO_CLIP}
+            play={scene !== "door"}
+            smooth
+            onEnd={fromIntro}
+            onFail={skipIntro}
+            crop={introCrop}
+            className={`sun-img max-md:object-[42%_50%] ${scene === "door" ? "" : "intro-grade"}`}
+          />
+          {scene !== "door" && <span className="sun-tint intro-grade" aria-hidden />}
         </div>
       )}
       {scene === "tablet" && (
-        <div ref={dock} className="tablet-dock absolute inset-x-0 flex justify-center md:inset-0 md:items-end md:px-4 md:pb-5">
+        <div ref={dock} data-handoff={handoff || undefined} className="tablet-dock absolute inset-x-0 flex justify-center md:inset-0 md:items-end md:px-4 md:pb-5">
           <AssistantTablet
             lang={lang}
             view={tab.view}
@@ -575,20 +607,35 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
  * Mariam's clip in the room (TURN_CLIPS), over her place in the still (CLIP_FRAME): it fades in
  * once it plays and fades out over its last frames, which match the still, so the small
  * differences between the takes blend over the fade instead of cutting. Missing or stalled, it
- * simply fades away.
+ * simply fades away; so it does, mid-clip, once another project is picked (`leaving`). It is
+ * taken off when the fade is over (or a little after the fade's length, should none run).
  */
-function TurnClip({ name, onDone }: { name: string; onDone: () => void }) {
+function TurnClip({ name, leaving, onDone }: { name: string; leaving: boolean; onDone: () => void }) {
   const [shown, setShown] = useState(false);
   const left = useRef(0);
+  const gone = useRef(false);
   const start = useCallback(() => setShown(true), []);
+  const fade = useCallback(() => {
+    if (gone.current) return;
+    gone.current = true;
+    left.current = window.setTimeout(onDone, TURN_FADE_MS + 250);
+  }, [onDone]);
   const leave = useCallback(() => {
     setShown(false);
-    left.current = window.setTimeout(onDone, TURN_FADE_MS);
-  }, [onDone]);
+    fade();
+  }, [fade]);
+  useEffect(() => {
+    if (leaving) fade();
+  }, [leaving, fade]);
   useEffect(() => () => window.clearTimeout(left.current), []);
+  const faded = (e: React.TransitionEvent) => {
+    if (!gone.current || e.target !== e.currentTarget || e.propertyName !== "opacity") return;
+    window.clearTimeout(left.current);
+    onDone();
+  };
   const at = { left: `${CLIP_FRAME.left}%`, top: `${CLIP_FRAME.top}%`, width: `${CLIP_FRAME.width}%`, height: `${CLIP_FRAME.height}%` };
   return (
-    <div className="room__turn" data-on={shown || undefined} style={at}>
+    <div className="room__turn" data-on={(shown && !leaving) || undefined} style={at} onTransitionEnd={faded}>
       <Clip name={name} onStart={start} onEnd={leave} lead={TURN_FADE_MS} />
     </div>
   );
@@ -597,34 +644,81 @@ function TurnClip({ name, onDone }: { name: string; onDone: () => void }) {
 /**
  * A one-off clip (the intro, Mariam presenting a model). It never holds the visit on a still
  * frame: missing, blocked, or stalled (no progress for STALL_MS while the page is in view) it ends
- * at once. A page opened in the background waits; the clip resumes when the page is shown.
- * `onStart` fires once it is playing; `lead` ends it that many ms before its last frame.
+ * at once (`onFail`, or `onEnd` when there is none). A page opened in the background waits; the
+ * clip resumes when the page is shown. `onStart` fires once it is playing; `lead` ends it that many
+ * ms before its last frame.
+ * - `play`: false only loads it (the intro buffers while the door is showing), true plays it.
+ * - `smooth`: it must play through without holding at all, or not at all: if it cannot play
+ *   through within READY_MS of starting, or stalls for STALL_TOTAL_MS in all, it fails.
+ * - `crop`: its horizontal object-position (0..1) by clip time, or null for the stylesheet's.
  */
 const STALL_MS = 2500;
+const READY_MS = 3000;
+const STALL_TOTAL_MS = 2500;
 
-function Clip({ name, onEnd, onStart, lead = 0, className = "" }: { name: string; onEnd: () => void; onStart?: () => void; lead?: number; className?: string }) {
+function Clip({
+  name,
+  onEnd,
+  onStart,
+  onFail,
+  lead = 0,
+  play = true,
+  smooth = false,
+  crop,
+  className = "",
+}: {
+  name: string;
+  onEnd: () => void;
+  onStart?: () => void;
+  onFail?: () => void;
+  lead?: number;
+  play?: boolean;
+  smooth?: boolean;
+  crop?: (t: number) => number | null;
+  className?: string;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
-  const done = useRef(false);
+  const done = useRef(true);
   const end = useRef(onEnd);
   const begin = useRef(onStart);
+  const fail = useRef(onFail);
+  const cropAt = useRef(crop);
   useEffect(() => {
     end.current = onEnd;
     begin.current = onStart;
-  }, [onEnd, onStart]);
+    fail.current = onFail;
+    cropAt.current = crop;
+  }, [onEnd, onStart, onFail, crop]);
+  // Nothing ends it before it plays (`done` stays set while it only loads).
   const finish = useCallback(() => {
     if (done.current) return;
     done.current = true;
     end.current();
   }, []);
+  const give = useCallback(() => {
+    if (done.current) return;
+    done.current = true;
+    (fail.current ?? end.current)();
+  }, []);
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
+    const place = () => {
+      const x = cropAt.current?.(v.currentTime) ?? null;
+      v.style.objectPosition = x === null ? "" : `${(x * 100).toFixed(2)}% 50%`;
+    };
+    place();
+    if (!play) return;
     done.current = false;
     let last = -1;
     let since = performance.now();
+    let tick = since;
+    let shown = 0;
+    let stalled = 0;
+    let ready = false;
     const start = () => {
       since = performance.now();
-      if (!document.hidden) v.play().catch(finish);
+      if (!document.hidden) v.play().catch(give);
     };
     const near = () => lead > 0 && v.duration > 0 && v.duration - v.currentTime <= lead / 1000 && finish();
     const playing = () => begin.current?.();
@@ -634,11 +728,30 @@ function Clip({ name, onEnd, onStart, lead = 0, className = "" }: { name: string
       if (done.current) return window.clearInterval(watch);
       near();
       const now = performance.now();
-      if (document.hidden || v.currentTime > last + 0.01) {
+      const dt = now - tick;
+      tick = now;
+      if (document.hidden) {
+        since = now;
+        return;
+      }
+      shown += dt;
+      if (v.currentTime > last + 0.01) {
         last = v.currentTime;
         since = now;
-      } else if (now - since > STALL_MS) finish();
+      } else {
+        stalled += dt;
+        if (now - since > STALL_MS) return give();
+      }
+      if (v.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) ready = true;
+      if (smooth && (stalled > STALL_TOTAL_MS || (!ready && shown > READY_MS))) give();
     }, 250);
+    // On a phone the crop follows the clip frame by frame.
+    let raf = 0;
+    const follow = () => {
+      place();
+      raf = done.current ? 0 : requestAnimationFrame(follow);
+    };
+    if (cropAt.current) raf = requestAnimationFrame(follow);
     const onShow = () => !document.hidden && !done.current && v.paused && start();
     document.addEventListener("visibilitychange", onShow);
     start();
@@ -646,15 +759,16 @@ function Clip({ name, onEnd, onStart, lead = 0, className = "" }: { name: string
       // Taken off the stage (skipped): the play() it leaves behind must not end the scene again.
       done.current = true;
       window.clearInterval(watch);
+      cancelAnimationFrame(raf);
       v.removeEventListener("timeupdate", near);
       v.removeEventListener("playing", playing);
       document.removeEventListener("visibilitychange", onShow);
     };
-  }, [finish, lead]);
+  }, [finish, give, lead, play, smooth]);
   return (
-    <video ref={ref} muted playsInline preload="auto" onEnded={finish} onError={finish} aria-hidden className={`absolute inset-0 h-full w-full object-cover ${className}`}>
+    <video ref={ref} muted playsInline preload="auto" onEnded={finish} onError={give} aria-hidden className={`absolute inset-0 h-full w-full object-cover ${className}`}>
       <source src={withBase(`/assistant/${name}.webm`)} type="video/webm" />
-      <source src={withBase(`/assistant/${name}.mp4`)} type="video/mp4" onError={finish} />
+      <source src={withBase(`/assistant/${name}.mp4`)} type="video/mp4" onError={give} />
     </video>
   );
 }
