@@ -18,7 +18,8 @@ import { CLIP_FRAME, MARIAM_X, ROOM_WIDE } from "@/data/assistant";
  * - `look` turns the view towards one model (its place across the still, 0..1) while that project
  *   is pointed at or open on the tablet; `hold` turns it there and keeps it there whatever the
  *   mouse, tilt or drag do (while Mariam presents that model; on a phone, whose view is narrow,
- *   it stops halfway between her and the model so both stay in view).
+ *   it stops halfway between her and the model so both stay in view, and on a wider screen it
+ *   turns only as far as keeps her in the left part of the view, HOLD_MARIAM).
  * - `children` are laid over the still, moving with it (Mariam's clips, placed at CLIP_FRAME).
  * - Reduced motion: the room stands still.
  */
@@ -34,6 +35,8 @@ const HEAD_Y = 0.255;
 const MODELS_Y = 0.552;
 /** Where the view rests across the still on a phone (between Mariam and the middle model). */
 const PHONE_X = 0.435;
+/** While Mariam presents a model the view keeps her head at least this far in from the left (share of the screen's width). */
+const HOLD_MARIAM = 0.22;
 /** On a computer the intro's frame is this many screen widths wide, as before the room was widened. */
 const FRAME_VW = 1.12;
 
@@ -183,7 +186,9 @@ export default function AssistantRoom({
     const update = () => {
       const held = holdRef.current;
       if (held !== null) {
-        aim.x = towards(box.phone ? (held + MARIAM_X / 100) / 2 : held);
+        aim.x = box.phone
+          ? towards((held + MARIAM_X / 100) / 2)
+          : clamp(Math.max(towards(held), HOLD_MARIAM * vw - box.left - (MARIAM_X / 100) * box.w), box.minX, box.maxX);
         aim.y = 0;
         // Touch keeps this view as the resting point a drag or tilt starts from afterwards
         // (and does not turn again to the model it is already facing when the hold ends).

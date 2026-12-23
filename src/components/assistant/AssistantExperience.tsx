@@ -159,15 +159,18 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   /**
    * Mariam turns and presents the model of the project just opened, behind the tablet, once. Only
    * by day: her clips are daylight takes and are not regraded to sit in the evening or night still.
-   * Not with reduced motion, nor in a hidden page (it would play unseen); one at a time.
+   * Not with reduced motion, nor in a hidden page (it would play unseen); one at a time. Another
+   * project opened while she presents one: her clip fades away and the view follows the pick (no
+   * new clip starts over it); the same project again: she goes on. Nothing waits for her clip,
+   * whatever its length.
    */
   const present = useCallback(
     (model: string) => {
-      if (!TURN_CLIPS[model] || still.current || phase !== "day" || document.hidden) return;
+      const can = !!TURN_CLIPS[model] && !still.current && phase === "day" && !document.hidden;
       turns.current += 1;
       const n = turns.current;
-      // One at a time; one fading away after another project was picked makes way at once.
-      setTurn((x) => (x && !x.leaving ? x : { model, n }));
+      // One fading away after another project was picked makes way at once.
+      setTurn((x) => (x && !x.leaving ? (x.model === model ? x : { ...x, leaving: true }) : can ? { model, n } : x));
     },
     [phase],
   );
@@ -185,13 +188,13 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         setTab((x) => ({ ...x, view: "block", floor: null, open: undefined }));
         say(LINES.varketili);
       } else {
-        leaveTurn();
+        if (tab.view !== "film" || tab.film !== m.id) present(m.id);
         setTab((x) => ({ ...x, view: "film", film: m.id, floor: null, open: undefined }));
         setFilmKey((k) => k + 1);
         say(LINES.done);
       }
     },
-    [say, setHovered, present, leaveTurn, tab.view],
+    [say, setHovered, present, tab.view, tab.film],
   );
 
   const toProjects = useCallback(() => {

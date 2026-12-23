@@ -253,10 +253,11 @@ export const MARIAM_X = 37;
 
 /**
  * Mariam presenting a model from her rest pose and back to it, played in the room at CLIP_FRAME
- * when the project opens on the tablet (Kling 2.5, 5 s, daylight only). Green Yard and Vasilisko
- * have none yet: the view only turns to their models.
+ * when the project opens on the tablet (Kling, daylight only): Varketili 5 s, Vasilisko 10.6 s
+ * (her arm out to the right case, held, and back). Green Yard has none (its takes detour through
+ * Varketili): the view only turns to its model.
  */
-export const TURN_CLIPS: Partial<Record<string, string>> = { varketili: "turn-varketili" };
+export const TURN_CLIPS: Partial<Record<string, string>> = { varketili: "turn-varketili", vasilisko: "turn-vasilisko" };
 
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);
