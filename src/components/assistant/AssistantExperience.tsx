@@ -161,16 +161,17 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
    * by day: her clips are daylight takes and are not regraded to sit in the evening or night still.
    * Not with reduced motion, nor in a hidden page (it would play unseen); one at a time. Another
    * project opened while she presents one: her clip fades away and the view follows the pick (no
-   * new clip starts over it); the same project again: she goes on. Nothing waits for her clip,
-   * whatever its length.
+   * new clip starts over it); the same project again: she goes on. A pick that lands while her
+   * clip is still fading (Projects, then a card at once) lets the fade finish and starts nothing,
+   * the same as a switch through the chat. Nothing waits for her clip, whatever its length.
    */
   const present = useCallback(
     (model: string) => {
       const can = !!TURN_CLIPS[model] && !still.current && phase === "day" && !document.hidden;
       turns.current += 1;
       const n = turns.current;
-      // One fading away after another project was picked makes way at once.
-      setTurn((x) => (x && !x.leaving ? (x.model === model ? x : { ...x, leaving: true }) : can ? { model, n } : x));
+      // A clip that is fading away is never cut: it fades out in full, and no new one starts over it.
+      setTurn((x) => (x ? (x.leaving || x.model === model ? x : { ...x, leaving: true }) : can ? { model, n } : x));
     },
     [phase],
   );
@@ -652,12 +653,16 @@ function TurnClip({ name, leaving, onDone }: { name: string; leaving: boolean; o
  * ms before its last frame.
  * - `play`: false only loads it (the intro buffers while the door is showing), true plays it.
  * - `smooth`: it must play through without holding at all, or not at all: if it cannot play
- *   through within READY_MS of starting, or stalls for STALL_TOTAL_MS in all, it fails.
+ *   through within READY_MS of starting, or stalls for STALL_TOTAL_MS in all, it fails; and once
+ *   it has moved, it fails as soon as it runs out of data (`waiting` with no progress for
+ *   WAIT_MS) or holds a frame for HOLD_MS, so a slow line never shows a frozen frame for long.
  * - `crop`: its horizontal object-position (0..1) by clip time, or null for the stylesheet's.
  */
 const STALL_MS = 2500;
 const READY_MS = 3000;
 const STALL_TOTAL_MS = 2500;
+const WAIT_MS = 200;
+const HOLD_MS = 300;
 
 function Clip({
   name,
@@ -719,14 +724,24 @@ function Clip({
     let shown = 0;
     let stalled = 0;
     let ready = false;
+    let back = -Infinity;
     const start = () => {
       since = performance.now();
       if (!document.hidden) v.play().catch(give);
     };
     const near = () => lead > 0 && v.duration > 0 && v.duration - v.currentTime <= lead / 1000 && finish();
     const playing = () => begin.current?.();
+    // Smooth: out of data after it started moving, it gives way almost at once rather than hold the frame.
+    let waitCheck = 0;
+    const waiting = () => {
+      if (!smooth || document.hidden || v.currentTime <= 0 || performance.now() - back < 1000) return;
+      const at = v.currentTime;
+      window.clearTimeout(waitCheck);
+      waitCheck = window.setTimeout(() => !document.hidden && v.currentTime <= at + 0.01 && give(), WAIT_MS);
+    };
     v.addEventListener("timeupdate", near);
     v.addEventListener("playing", playing);
+    v.addEventListener("waiting", waiting);
     const watch = window.setInterval(() => {
       if (done.current) return window.clearInterval(watch);
       near();
@@ -735,6 +750,7 @@ function Clip({
       tick = now;
       if (document.hidden) {
         since = now;
+        back = now;
         return;
       }
       shown += dt;
@@ -744,6 +760,9 @@ function Clip({
       } else {
         stalled += dt;
         if (now - since > STALL_MS) return give();
+        // A frame held after it started moving (in case no `waiting` came); a page just shown
+        // again gets a moment to resume first.
+        if (smooth && v.currentTime > 0 && now - since > HOLD_MS && now - back > 1000) return give();
       }
       if (v.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) ready = true;
       if (smooth && (stalled > STALL_TOTAL_MS || (!ready && shown > READY_MS))) give();
@@ -762,9 +781,11 @@ function Clip({
       // Taken off the stage (skipped): the play() it leaves behind must not end the scene again.
       done.current = true;
       window.clearInterval(watch);
+      window.clearTimeout(waitCheck);
       cancelAnimationFrame(raf);
       v.removeEventListener("timeupdate", near);
       v.removeEventListener("playing", playing);
+      v.removeEventListener("waiting", waiting);
       document.removeEventListener("visibilitychange", onShow);
     };
   }, [finish, give, lead, play, smooth]);
