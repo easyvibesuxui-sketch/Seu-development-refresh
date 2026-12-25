@@ -14,7 +14,7 @@ import { useSunLight } from "@/lib/sunClock";
 import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import AssistantFloorDrawer from "./AssistantFloorDrawer";
-import AssistantRoom, { introCropX } from "./AssistantRoom";
+import AssistantRoom, { introCropX, tabletTop } from "./AssistantRoom";
 import { HOLO_HANDOFF, type RiseFrom } from "@/components/project/Floor3D";
 import AssistantTablet, { type TabletView } from "./AssistantTablet";
 
@@ -717,6 +717,8 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 }
 
 type Air = { stage: "out" | "up" | "in" | "gone"; n: number } | null;
+/** On a phone: the blocks' roofs and feet on the still (shares of its height) go between `top` (px, under the top bar) and the lowered tablet; `x` where it starts across (0 left .. 1 right). */
+const AIR_PHONE = { roof: 0.27, foot: 0.8, top: 84, x: 0.5 };
 
 /**
  * Out in the air beside the Varketili blocks (AIR): the flight out of the window (`out`), the
@@ -743,6 +745,45 @@ function AirView({
   onPick: (block: string, floor: number, from: RiseFrom) => void;
 }) {
   const floors = useMemo(() => airFloors((b) => blockById(b)?.floors ?? 12), []);
+  // Where the picture sits: over the whole screen from a tablet up; on a phone smaller and higher,
+  // the blocks between the top bar and the lowered tablet, dragged sideways to see them all.
+  const [box, setBox] = useState<{ w: number; h: number; top: number; min: number } | null>(null);
+  const [x, setX] = useState(0);
+  useEffect(() => {
+    const fit = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      let w = Math.max(vw, vh * AIR.ratio);
+      let h = w / AIR.ratio;
+      let top = (vh - h) / 2;
+      if (vw < 768) {
+        h = Math.max(vw / AIR.ratio, (tabletTop(vw, vh, true) - AIR_PHONE.top) / (AIR_PHONE.foot - AIR_PHONE.roof));
+        w = h * AIR.ratio;
+        top = AIR_PHONE.top - AIR_PHONE.roof * h;
+      }
+      setBox({ w, h, top, min: vw - w });
+      setX((vw - w) * AIR_PHONE.x);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+  // A finger (or a mouse on a phone's layout) drags the picture sideways; a drag is not a click.
+  const drag = useRef<{ x0: number; from: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+  const onDown = (e: React.PointerEvent) => {
+    if (!box || box.min >= 0) return;
+    drag.current = { x0: e.clientX, from: x, moved: false };
+    dragged.current = false;
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || !box) return;
+    const dx = e.clientX - d.x0;
+    if (Math.abs(dx) > 6) d.moved = dragged.current = true;
+    if (d.moved) setX(Math.min(0, Math.max(box.min, d.from + dx)));
+  };
+  const onUpDrag = () => (drag.current = null);
   const [hover, setHover] = useState<{ block: string; floor: number; x: number; y: number } | null>(null);
   const up = air.stage === "up";
   const flat = (p: [number, number][]) => p.map(([x, y]) => `${x},${(y * 100) / AIR.ratio / 100}`).join(" ");
@@ -751,32 +792,38 @@ function AirView({
   const key = (f: { block: string; floor: number }) => `${f.block}-${f.floor}`;
   const lit = hover ? key(hover) : open !== null ? `${block}-${open}` : null;
   return (
-    <div className="air absolute inset-0" data-stage={air.stage}>
-      <img src={withBase(AIR.still)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
-      {up && (
-        <svg viewBox={`0 0 100 ${100 / AIR.ratio}`} preserveAspectRatio="xMidYMid slice" className="air__floors absolute inset-0 h-full w-full" onPointerLeave={() => setHover(null)}>
-          {floors.map((f, i) => (
-            <polygon
-              key={i}
-              points={flat(f.points)}
-              data-lit={lit === key(f) || undefined}
-              onPointerMove={(e) => e.pointerType === "mouse" && setHover({ block: f.block, floor: f.floor, x: e.clientX, y: e.clientY })}
-              onClick={(e) => {
-                const r = (e.currentTarget as SVGPolygonElement).getBoundingClientRect();
-                setHover(null);
-                onPick(f.block, f.floor, { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width });
-              }}
-            />
-          ))}
-        </svg>
+    <div className="air absolute inset-0 overflow-hidden" data-stage={air.stage} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUpDrag} onPointerCancel={onUpDrag}>
+      {box && (
+        <div className="absolute left-0 touch-pan-y" style={{ width: box.w, height: box.h, top: box.top, transform: `translate3d(${x.toFixed(1)}px, 0, 0)` }}>
+          <img src={withBase(AIR.still)} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+          {up && (
+            <svg viewBox={`0 0 100 ${100 / AIR.ratio}`} preserveAspectRatio="none" className="air__floors absolute inset-0 h-full w-full" onPointerLeave={() => setHover(null)}>
+              {floors.map((f, i) => (
+                <polygon
+                  key={i}
+                  points={flat(f.points)}
+                  data-lit={lit === key(f) || undefined}
+                  onPointerMove={(e) => e.pointerType === "mouse" && setHover({ block: f.block, floor: f.floor, x: e.clientX, y: e.clientY })}
+                  onClick={(e) => {
+                    if (dragged.current) return;
+                    const r = (e.currentTarget as SVGPolygonElement).getBoundingClientRect();
+                    setHover(null);
+                    onPick(f.block, f.floor, { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width });
+                  }}
+                />
+              ))}
+            </svg>
+          )}
+          {(air.stage === "out" || air.stage === "in") && <Clip name={air.stage === "out" ? AIR.out : AIR.in} onEnd={air.stage === "out" ? onUp : onIn} className="air__clip" />}
+        </div>
       )}
       {up && hover && (
-        <p className="label pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-[calc(100%+14px)] whitespace-nowrap rounded-full bg-seu-ink/75 px-3 py-1.5 text-[12px] text-white/90 ring-1 ring-white/15" style={{ left: hover.x, top: hover.y }}>
+        <p
+          className="label pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-[calc(100%+14px)] whitespace-nowrap rounded-full bg-seu-ink/75 px-3 py-1.5 text-[12px] text-white/90 ring-1 ring-white/15"
+          style={{ left: hover.x, top: hover.y }}
+        >
           {lang === "ka" ? `${free.length}-დან ${n} თავისუფალი` : `${n} of ${free.length} available`}
         </p>
-      )}
-      {(air.stage === "out" || air.stage === "in") && (
-        <Clip name={air.stage === "out" ? AIR.out : AIR.in} onEnd={air.stage === "out" ? onUp : onIn} className="air__clip" />
       )}
     </div>
   );
