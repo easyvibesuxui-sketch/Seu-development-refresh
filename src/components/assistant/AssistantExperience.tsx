@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { withBase } from "@/data/projects";
-import { unitById } from "@/data/inventory";
+import { blockById, unitById, unitsOn } from "@/data/inventory";
 import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
-import { ASSISTANT_NAME, CLIP_FRAME, INTRO_CLIP, lineId, MARIAM_X, MARIAM_Y, textVoiceId, LINES, MODELS, REPLIES, UI, VIEW, WALKS, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
+import { AIR, airFloors, ASSISTANT_NAME, CLIP_FRAME, INTRO_CLIP, lineId, MARIAM_X, MARIAM_Y, textVoiceId, LINES, MODELS, REPLIES, UI, VIEW, WALKS, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
 import { CANT_ANSWER, questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
 import { useSunLight } from "@/lib/sunClock";
@@ -15,7 +15,7 @@ import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import AssistantFloorDrawer from "./AssistantFloorDrawer";
 import AssistantRoom, { introCropX } from "./AssistantRoom";
-import { HOLO_HANDOFF } from "@/components/project/Floor3D";
+import { HOLO_HANDOFF, type RiseFrom } from "@/components/project/Floor3D";
 import AssistantTablet, { type TabletView } from "./AssistantTablet";
 
 type Scene = "door" | "intro" | "tablet";
@@ -90,6 +90,13 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const [walk, setWalk] = useState<Walk>({ at: null, clip: null, n: 0, gone: null });
   // A walk clip that cannot play turns her walks off for the visit (she stays at her place).
   const [walksOn, setWalksOn] = useState(true);
+  // Out in the air beside the Varketili blocks to choose a floor (AirView): flying out, up there,
+  // flying back in, or fading back into the room; `n` tells flights apart. `next`: a floor asked
+  // for before flying out, opened once up there. `rise`: where a floor picked on the building is.
+  const [air, setAir] = useState<Air>(null);
+  const airNext = useRef<Pick | null>(null);
+  const [riseAt, setRiseAt] = useState<RiseFrom | null>(null);
+  const airN = useRef(0);
   const t = (l: Line) => l[lang];
   // Reduced motion skips the intro, so the door does not load its clip (and the server render assumes it).
   const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => true);
@@ -191,6 +198,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   /** A project from its card or the chat: Varketili's block as a hologram, a finished one's film. */
   const goToModel = useCallback(
     (m: Model) => {
+      setAir(null);
       setPick(null);
       setHovered(null);
       setWalkTo(m.id);
@@ -207,6 +215,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 
   const toProjects = useCallback(() => {
+    setAir(null);
     setWalkTo(null);
     setOffer(undefined);
     setPick(null);
@@ -215,9 +224,56 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     say(LINES.showroom);
   }, [say, setHovered]);
 
+  /*
+   * Choosing a floor goes out into the air: Mariam opens her hand to the window and the camera flies
+   * out through it to the blocks (AirView), where the floors light up under the pointer; a floor
+   * asked for on the way (the hologram, the floor list, the chat) opens once up there. The flight
+   * is a daylight take: in the evening, at night or with reduced motion the view simply crosses
+   * over to the building. Back (no floor open) flies back into the room.
+   */
+  const airClip = phase === "day" && !reduced;
+  const flyOut = (p?: Pick) => {
+    airNext.current = p ?? null;
+    setRiseAt(null);
+    setPick(null);
+    airN.current += 1;
+    const n = airN.current;
+    setAir((a) => a ?? { stage: airClip ? "out" : "up", n });
+    if (!airClip && p) window.setTimeout(() => upThere(), 0);
+  };
+  /** Up in the air: open the floor asked for on the way. */
+  const upThere = () => {
+    setAir((a) => (a ? { ...a, stage: "up" } : a));
+    const p = airNext.current;
+    airNext.current = null;
+    if (!p) return;
+    setTab((x) => ({ ...x, view: "block", block: p.block, floor: p.floor, open: undefined }));
+    say(LINES.floor);
+    if (p.unit) window.setTimeout(() => setPick(p), still.current ? 0 : 2200);
+  };
+  const flyIn = () => {
+    setPick(null);
+    setTab((x) => ({ ...x, floor: null, open: undefined }));
+    setAir((a) => (a ? { ...a, stage: airClip ? "in" : "gone" } : a));
+  };
+  /** A floor picked on the building: it stands out of it, rising from its band on the screen. */
+  const pickInAir = (block: string, floor: number, from: RiseFrom) => {
+    setRiseAt(from);
+    setTab((x) => ({ ...x, block, floor, open: undefined }));
+    say(LINES.floor);
+  };
+  const airDone = useCallback(() => setAir((a) => (a?.stage === "in" ? { ...a, stage: "gone" } : a)), []);
+  useEffect(() => {
+    if (air?.stage !== "gone") return;
+    const id = window.setTimeout(() => setAir(null), still.current ? 0 : 450);
+    return () => window.clearTimeout(id);
+  }, [air?.stage]);
+
   /** A floor (and maybe one of its apartments) from the chat: on the hologram, then its flat in the drawer. */
   const showFloor = (p: Pick) => {
+    if (tab.view === "block" && !air) return flyOut(p);
     if (tab.view === "block") {
+      setRiseAt(null);
       setTab((x) => ({ ...x, block: p.block, floor: p.floor, open: undefined }));
       say(LINES.floor);
       if (p.unit) setPick(p);
@@ -340,31 +396,37 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     else setScene("intro");
   };
 
-  // On the tablet, Escape steps back: from a floor to the block, from a block or a film to the projects.
+  // On the tablet, Escape steps back: from a floor to the block, out of the air back into the room,
+  // from a block or a film to the projects.
   const pickOpen = pick !== null;
+  const airUp = air?.stage === "up";
+  const flyInRef = useRef(flyIn);
+  useEffect(() => {
+    flyInRef.current = flyIn;
+  });
   useEffect(() => {
     if (scene !== "tablet") return;
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || pickOpen) return;
       if (tab.view === "block" && tab.floor !== null) setTab((x) => ({ ...x, floor: null, open: undefined }));
+      else if (airUp) flyInRef.current();
       else if (tab.view !== "projects") toProjects();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [scene, tab.view, tab.floor, pickOpen, toProjects]);
+  }, [scene, tab.view, tab.floor, pickOpen, toProjects, airUp]);
 
   const fromIntro = useCallback(() => takeTablet(true), [takeTablet]);
   const skipIntro = useCallback(() => takeTablet(false), [takeTablet]);
   // On a phone the intro's crop follows Mariam (AssistantRoom's introCropX); wider screens show it whole enough.
   const introCrop = useCallback((time: number) => (window.innerWidth < 768 ? introCropX(time, window.innerWidth, window.innerHeight) : null), []);
   const onTabBlock = useCallback((block: string) => setTab((x) => ({ ...x, block, floor: null, open: undefined })), []);
-  const onTabFloor = useCallback(
-    (floor: number | null) => {
-      setTab((x) => ({ ...x, floor, open: undefined }));
-      if (floor !== null) say(LINES.floor);
-    },
-    [say],
-  );
+  const onTabFloor = (floor: number | null) => {
+    if (floor !== null && !air) return flyOut({ block: tab.block, floor });
+    setRiseAt(null);
+    setTab((x) => ({ ...x, floor, open: undefined }));
+    if (floor !== null) say(LINES.floor);
+  };
   const onTabUnit = useCallback((u: { id: string; block: string; floor: number }) => setPick({ block: u.block, floor: u.floor, unit: u.id }), []);
   const onReplay = useCallback(() => setFilmKey((k) => k + 1), []);
   const closeDrawer = useCallback(() => setPick(null), []);
@@ -394,7 +456,9 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     const id = window.setTimeout(() => setLowered(true), still.current ? 0 : LOWER_MS);
     return () => window.clearTimeout(id);
   }, [floorOut]);
-  const low = floorOut && lowered;
+  // Out in the air the tablet is held low too (raised again as the view flies back in).
+  const inAir = air?.stage === "out" || air?.stage === "up";
+  const low = (floorOut && lowered) || inAir;
   // Where the open floor stands in the room.
   const [floorStage, setFloorStage] = useState<HTMLDivElement | null>(null);
   // While Mariam walks over to a model, or back to her place on her way to another one, the view
@@ -534,7 +598,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 
   return (
-    <main lang={lang} data-low={low || undefined} className="showroom tone-dark fixed inset-0 overflow-clip bg-seu-ink text-white">
+    <main lang={lang} data-low={low || undefined} data-air={air ? air.stage : undefined} className="showroom tone-dark fixed inset-0 overflow-clip bg-seu-ink text-white">
       {/* Door: the first frame of the intro (framed as the clip, so the clip starts on it). */}
       {(scene === "door" || scene === "intro") && (
         <div className="absolute inset-0">
@@ -556,6 +620,10 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         <AssistantRoom phase={phase} look={look} push={push} hold={holdAt ? holdAt.at.x / 100 : null} low={low} mariam={mariam} beside={!!walk.at && walk.at === lookId && !walk.clip} intro={clipOut} onSway={sway}>
           <MariamWalk walk={walk} onWalked={walked} onFail={cantWalk} onFaded={faded} />
         </AssistantRoom>
+      )}
+      {/* Out in the air beside the Varketili blocks, to choose a floor on the building. */}
+      {scene === "tablet" && air && (
+        <AirView key={air.n} air={air} lang={lang} open={tab.view === "block" ? tab.floor : null} block={tab.block} onUp={upThere} onIn={airDone} onPick={pickInAir} />
       )}
       {/* The intro in one take: the walk-in, Mariam's greeting and the hand-over; its last frame
           dissolves into the room. Eased into the evening or night grade as she walks up. It loads
@@ -594,6 +662,10 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
             onReplay={onReplay}
             onLook={setHovered}
             stage={floorStage}
+            air={airUp}
+            onChooseFloor={() => flyOut()}
+            onLeaveAir={flyIn}
+            riseAt={riseAt}
           />
         </div>
       )}
@@ -641,6 +713,72 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 
       <AssistantFloorDrawer pick={pick} lang={lang} onClose={closeDrawer} />
     </main>
+  );
+}
+
+type Air = { stage: "out" | "up" | "in" | "gone"; n: number } | null;
+
+/**
+ * Out in the air beside the Varketili blocks (AIR): the flight out of the window (`out`), the
+ * building from the air with its floors to choose (`up`), the flight back in (`in`), and a short
+ * fade back into the room (`gone`). Up there the floors light up under the pointer with how many
+ * of their flats are free, and a click opens the floor (it stands out of the building, rising from
+ * its band). A flight that cannot play crosses straight over. The floor open is kept lit.
+ */
+function AirView({
+  air,
+  lang,
+  open,
+  block,
+  onUp,
+  onIn,
+  onPick,
+}: {
+  air: NonNullable<Air>;
+  lang: Lang;
+  open: number | null;
+  block: string;
+  onUp: () => void;
+  onIn: () => void;
+  onPick: (block: string, floor: number, from: RiseFrom) => void;
+}) {
+  const floors = useMemo(() => airFloors((b) => blockById(b)?.floors ?? 12), []);
+  const [hover, setHover] = useState<{ block: string; floor: number; x: number; y: number } | null>(null);
+  const up = air.stage === "up";
+  const flat = (p: [number, number][]) => p.map(([x, y]) => `${x},${(y * 100) / AIR.ratio / 100}`).join(" ");
+  const free = hover ? unitsOn(hover.block, hover.floor) : [];
+  const n = free.filter((u) => u.status === "available").length;
+  const key = (f: { block: string; floor: number }) => `${f.block}-${f.floor}`;
+  const lit = hover ? key(hover) : open !== null ? `${block}-${open}` : null;
+  return (
+    <div className="air absolute inset-0" data-stage={air.stage}>
+      <img src={withBase(AIR.still)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+      {up && (
+        <svg viewBox={`0 0 100 ${100 / AIR.ratio}`} preserveAspectRatio="xMidYMid slice" className="air__floors absolute inset-0 h-full w-full" onPointerLeave={() => setHover(null)}>
+          {floors.map((f, i) => (
+            <polygon
+              key={i}
+              points={flat(f.points)}
+              data-lit={lit === key(f) || undefined}
+              onPointerMove={(e) => e.pointerType === "mouse" && setHover({ block: f.block, floor: f.floor, x: e.clientX, y: e.clientY })}
+              onClick={(e) => {
+                const r = (e.currentTarget as SVGPolygonElement).getBoundingClientRect();
+                setHover(null);
+                onPick(f.block, f.floor, { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width });
+              }}
+            />
+          ))}
+        </svg>
+      )}
+      {up && hover && (
+        <p className="label pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-[calc(100%+14px)] whitespace-nowrap rounded-full bg-seu-ink/75 px-3 py-1.5 text-[12px] text-white/90 ring-1 ring-white/15" style={{ left: hover.x, top: hover.y }}>
+          {lang === "ka" ? `${free.length}-დან ${n} თავისუფალი` : `${n} of ${free.length} available`}
+        </p>
+      )}
+      {(air.stage === "out" || air.stage === "in") && (
+        <Clip name={air.stage === "out" ? AIR.out : AIR.in} onEnd={air.stage === "out" ? onUp : onIn} className="air__clip" />
+      )}
+    </div>
   );
 }
 

@@ -53,6 +53,10 @@ export default function AssistantTablet({
   onReplay,
   onLook,
   stage,
+  air = false,
+  onChooseFloor,
+  onLeaveAir,
+  riseAt = null,
 }: {
   lang: Lang;
   view: TabletView;
@@ -77,6 +81,13 @@ export default function AssistantTablet({
   onLook?: (id: string | null) => void;
   /** Where an open floor stands in the room, beside Mariam. */
   stage: HTMLElement | null;
+  /** Out in the air beside the blocks (AssistantAir): Back with no floor open flies back in. */
+  air?: boolean;
+  /** "Choose a floor": fly out to choose it on the building. */
+  onChooseFloor?: () => void;
+  onLeaveAir?: () => void;
+  /** A floor picked on the building in the air rises from there (its band on the screen), not from the hologram. */
+  riseAt?: RiseFrom | null;
 }) {
   const t = (l: { ka: string; en: string }) => l[lang];
   const screenRef = useRef<HTMLDivElement>(null);
@@ -118,7 +129,11 @@ export default function AssistantTablet({
   // Where the hologram's slice was as it handed over: the floor rises from there and sinks back to it.
   const slice = useRef<RiseFrom | null>(null);
   const onLift = useCallback((r: RiseFrom) => (slice.current = r), []);
-  const riseFrom = useCallback(() => slice.current, []);
+  const air0 = useRef(riseAt);
+  useEffect(() => {
+    air0.current = riseAt;
+  }, [riseAt]);
+  const riseFrom = useCallback(() => air0.current ?? slice.current, []);
   const plan = onBlockView ? (floor ?? drop) : null;
 
   // A floor asked for while the hologram was not up yet: open it once the hologram is on.
@@ -134,8 +149,8 @@ export default function AssistantTablet({
 
   const flats = floor ? unitsOn(block, floor) : [];
   const free = flats.filter((u) => u.status === "available").length;
-  const backLabel = onBlockView && floor !== null ? t(UI.building) : t(UI.projects);
-  const back = onBlockView && floor !== null ? () => onFloor(null) : onProjects;
+  const backLabel = onBlockView && floor !== null ? t(UI.building) : air ? t(UI.back) : t(UI.projects);
+  const back = onBlockView && floor !== null ? () => onFloor(null) : air && onLeaveAir ? onLeaveAir : onProjects;
 
   return (
     <div className="tablet-stage relative" style={{ width: "var(--tablet-w)", height: "var(--tablet-h, auto)", aspectRatio: "var(--tablet-ratio)" }}>
@@ -187,9 +202,18 @@ export default function AssistantTablet({
                       ))}
                     </div>
                   )}
-                  <label className="glass glass-dark flex h-10 items-center gap-2 rounded-full pl-4 pr-2 text-[12px] text-white/80">
-                    <span className="max-sm:sr-only @max-[400px]/main:sr-only">{t(UI.pickFloor)}</span>
+                  <div className="glass glass-dark flex h-10 items-center gap-2 rounded-full pl-4 pr-2 text-[12px] text-white/80">
+                    {floor === null && !air && onChooseFloor ? (
+                      <button type="button" onClick={onChooseFloor} className="rounded-full font-semibold text-white underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+                        {t(UI.pickFloor)}
+                      </button>
+                    ) : (
+                      <span aria-hidden className="max-sm:hidden @max-[400px]/main:hidden">
+                        {t(UI.pickFloor)}
+                      </span>
+                    )}
                     <select
+                      aria-label={t(UI.pickFloor)}
                       value={floor ?? ""}
                       onChange={(e) => (e.target.value ? onFloor(Number(e.target.value)) : onFloor(null))}
                       className="h-8 rounded-full bg-white/10 px-2 text-[13px] font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-white"
@@ -203,7 +227,7 @@ export default function AssistantTablet({
                         </option>
                       ))}
                     </select>
-                  </label>
+                  </div>
                 </div>
               )}
             </header>
