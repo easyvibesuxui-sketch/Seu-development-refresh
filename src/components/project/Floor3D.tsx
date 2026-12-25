@@ -19,12 +19,13 @@ import { useSunLight } from "@/lib/sunClock";
  * UNIT_SHAPES line up with it, so each flat is picked straight on the slab.
  * The site's clock lights it: sunlight falls from the sun's side, the slab's shadow swings
  * with it, and at night the flats light up. "Top view" tips it flat into a plan; `flat`
- * (the assistant's tablet) settles it there and keeps it still.
+ * settles it there and keeps it still. `rise` (the assistant's showroom) lifts it out of the
+ * tablet's hologram into the room, where it stands free of any frame, and sinks it back there.
  */
 const PHOTO = "/images/floor-cutaway.jpg";
 const SLAB = "/images/floor-3d.webp";
 const narrow = () => window.matchMedia("(max-width: 639px)").matches;
-const rest = () => ({ a: -24, t: 54, ...(narrow() ? { s: 0.9, y: 6 } : { s: 0.8, y: 7 }) });
+const rest = () => ({ a: -24, t: 54, ox: 0, oy: 0, ...(narrow() ? { s: 0.9, y: 6 } : { s: 0.8, y: 7 }) });
 const PHOTO_RATIO = 2000 / 1116;
 // The slab in the cutaway photo: share of the photo's width, and centre height.
 const PHOTO_SLAB = { w: 0.84, cy: 0.433 };
@@ -34,7 +35,10 @@ const ease = (seconds: number) => (window.matchMedia("(prefers-reduced-motion: r
 // Where the slab sits inside the plate image, in percent (the rest is transparent).
 const EDGE = { left: 1.2, top: 2.5, right: 0.7, bottom: 7.5 };
 
-type View = { a: number; t: number; s: number; y: number };
+/** Turn and tilt (deg), scale, lift (% of the slab's height) and a shift on the screen (px, the rise from the tablet). */
+type View = { a: number; t: number; s: number; y: number; ox: number; oy: number };
+/** Where a floor rises from: the middle and width of the hologram's slice on the screen (px). */
+export type RiseFrom = { x: number; y: number; w: number };
 
 /** Edge-on, centred: the pose the tablet's hologram hands a floor over in (and takes it back from). */
 const EDGE_ON = 80;
@@ -53,6 +57,7 @@ export default function Floor3D({
   leaving = false,
   bare = false,
   flat = false,
+  rise,
 }: {
   units: Unit[];
   fill: Record<Unit["status"], string>;
@@ -71,8 +76,15 @@ export default function Floor3D({
   leaving?: boolean;
   /** No stage of its own (background, frame): the slab stands on the parent's screen. */
   bare?: boolean;
-  /** Top view only (the assistant's tablet): the slab settles flat and stays still, no turning. */
+  /** Top view only: the slab settles flat and stays still, no turning. */
   flat?: boolean;
+  /**
+   * With the "holo" intro: where the floor rises from, read as it starts (the hologram's slice on
+   * the tablet). The slab starts edge-on over that slice, rises into the middle of the stage as it
+   * tips into 3D, and sinks back there when it leaves; it is not clipped by the stage, and a
+   * finger tips it as well as turns it (nothing scrolls under it).
+   */
+  rise?: () => RiseFrom | null;
 }) {
   const lang = useLang();
   const h = useHref();
@@ -81,7 +93,9 @@ export default function Floor3D({
   const stageRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLImageElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
-  const view = useRef<View>({ a: 0, t: 0, s: 1, y: 0 });
+  const view = useRef<View>({ a: 0, t: 0, s: 1, y: 0, ox: 0, oy: 0 });
+  // Where it rose from, to sink back there.
+  const risen = useRef<Pick<View, "s" | "ox" | "oy"> | null>(null);
   const spin = useRef(0); // degrees per frame while coasting or idling
   const touched = useRef(false);
   const moved = useRef(false);
@@ -91,7 +105,7 @@ export default function Floor3D({
   const [top, setTop] = useState(false);
   const light = useSunLight();
   // Where the slab settles after its intro: the turned 3D view, or flat under the camera.
-  const settle = (): View => (flat ? { a: 0, t: 0, s: rest().s, y: 0 } : rest());
+  const settle = (): View => (flat ? { a: 0, t: 0, s: rest().s, y: 0, ox: 0, oy: 0 } : rest());
 
   const paint = () => {
     const el = stageRef.current;
@@ -101,6 +115,8 @@ export default function Floor3D({
     el.style.setProperty("--t", `${v.t}deg`);
     el.style.setProperty("--s", `${v.s}`);
     el.style.setProperty("--y", `${v.y}%`);
+    el.style.setProperty("--ox", `${v.ox}px`);
+    el.style.setProperty("--oy", `${v.oy}px`);
   };
 
   // Intro: the cutaway photo pushes in, hands over to the slab, and the slab tips into 3D.
@@ -118,10 +134,27 @@ export default function Floor3D({
     if (intro === "holo") {
       // One move with the hologram: the floor it lifted lands edge-on in the middle, takes on
       // its real surface while it tips back, and settles into the resting 3D view.
-      view.current = { a: 0, t: EDGE_ON, s: rest().s, y: 0 };
+      view.current = { a: 0, t: EDGE_ON, s: rest().s, y: 0, ox: 0, oy: 0 };
       paint();
-      const tl = gsap.timeline({ delay: HOLO_HANDOFF, onComplete: () => setLive(true) });
-      tl.to(worldRef.current, { opacity: 1, duration: 0.45, ease: "power1.out" }).to(view.current, { ...settle(), duration: 1.5, ease: "power3.inOut", onUpdate: paint }, "<");
+      // Rising from the tablet: start edge-on over the hologram's slice, as wide as it.
+      const begin = () => {
+        const from = rise?.();
+        const st = stageRef.current?.getBoundingClientRect();
+        const ww = worldRef.current?.offsetWidth ?? 0;
+        if (!from || !st || !ww) return;
+        risen.current = { s: from.w / (ww * (1 - (EDGE.left + EDGE.right) / 100)), ox: from.x - (st.left + st.width / 2), oy: from.y - (st.top + st.height / 2) };
+        Object.assign(view.current, risen.current);
+        paint();
+      };
+      const onComplete = () => {
+        setLive(true);
+        // Opened from the keyboard: the hologram that had the focus is gone, the slab takes it (the arrows turn it).
+        if (rise && document.activeElement === document.body) stageRef.current?.focus({ preventScroll: true });
+      };
+      const tl = gsap.timeline({ delay: HOLO_HANDOFF, onComplete });
+      tl.call(begin)
+        .to(worldRef.current, { opacity: 1, duration: rise ? 0.3 : 0.45, ease: "power1.out" })
+        .to(view.current, { ...settle(), duration: rise ? 1.6 : 1.5, ease: "power3.inOut", onUpdate: paint }, "<");
       introTl.current = tl;
       return () => {
         tl.kill();
@@ -137,7 +170,7 @@ export default function Floor3D({
     const cy = st.height / 2 + (PHOTO_SLAB.cy - 0.5) * photoH;
     const zoomed = 0.43 * st.height + (cy - 0.43 * st.height) * ZOOM - st.height / 2;
     const inWorld = ((EDGE.top + (100 - EDGE.bottom)) / 200 - 0.5) * wh * s0;
-    view.current = { a: 0, t: 0, s: s0, y: ((zoomed - inWorld) / wh) * 100 };
+    view.current = { a: 0, t: 0, s: s0, y: ((zoomed - inWorld) / wh) * 100, ox: 0, oy: 0 };
     paint();
     const tl = gsap.timeline({ onComplete: () => setLive(true) });
     tl.fromTo(photoRef.current, { scale: 1, opacity: 1 }, { scale: ZOOM, duration: 1.1, ease: "power2.inOut" })
@@ -158,10 +191,13 @@ export default function Floor3D({
     spin.current = 0;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const tl = gsap.timeline({ onStart: () => setLive(false) });
-    tl.to(view.current, { a: Math.round(view.current.a / 360) * 360, t: EDGE_ON, s: rest().s, y: 0, duration: reduce ? 0 : 0.55, ease: "power2.in", onUpdate: paint }).to(
+    // Risen into the room, it sinks back into the tablet where it came from.
+    const back = risen.current ?? { s: rest().s, ox: 0, oy: 0 };
+    const long = risen.current ? 0.65 : 0.55;
+    tl.to(view.current, { a: Math.round(view.current.a / 360) * 360, t: EDGE_ON, y: 0, ...back, duration: reduce ? 0 : long, ease: risen.current ? "power2.inOut" : "power2.in", onUpdate: paint }).to(
       worldRef.current,
       { opacity: 0, duration: reduce ? 0 : 0.35, ease: "power1.in" },
-      reduce ? 0 : 0.2,
+      reduce ? 0 : long - 0.35,
     );
     return () => {
       tl.kill();
@@ -202,8 +238,9 @@ export default function Floor3D({
       const now = performance.now();
       const da = dx * 0.35;
       view.current.a += da;
-      // Mouse drags also tip the slab; on touch, vertical moves stay with the page scroll.
-      if (isMouse) view.current.t = Math.min(68, Math.max(0, view.current.t - dy * 0.25));
+      // Mouse drags also tip the slab; on touch, vertical moves stay with the page scroll (in the
+      // showroom nothing scrolls, so a finger tips it too).
+      if (isMouse || rise) view.current.t = Math.min(68, Math.max(0, view.current.t - dy * 0.25));
       spin.current = (da / Math.max(8, now - last)) * 16;
       last = now;
       x = ev.clientX;
@@ -304,7 +341,7 @@ export default function Floor3D({
             e.stopPropagation();
           }
         }}
-        className={`relative w-full ${fit ? "h-full" : "aspect-[4/3] sm:aspect-[2000/1116]"} ${flat ? "" : "cursor-grab"} select-none overflow-hidden rounded-[20px] ${bare ? "" : "bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10"} [touch-action:pan-y] ${flat ? "" : "active:cursor-grabbing"}`}
+        className={`relative w-full ${fit ? "h-full" : "aspect-[4/3] sm:aspect-[2000/1116]"} ${flat ? "" : "cursor-grab"} select-none ${rise ? "outline-none [container-type:size] [touch-action:none] focus-visible:ring-2 focus-visible:ring-white/60" : "overflow-hidden [touch-action:pan-y]"} rounded-[20px] ${bare ? "" : "bg-[radial-gradient(120%_90%_at_50%_45%,#1d2836_0%,#0e141b_70%)] ring-1 ring-white/10"} ${flat ? "" : "active:cursor-grabbing"}`}
         style={{ perspective: "1700px" }}
       >
         {intro === "photo" && (
@@ -319,11 +356,14 @@ export default function Floor3D({
         )}
         <div
           ref={worldRef}
-          className="absolute left-1/2 top-1/2 w-[92%] opacity-0 [--d:110px] sm:w-[80%] sm:[--d:170px]"
+          className={`absolute left-1/2 top-1/2 opacity-0 [--d:110px] sm:[--d:170px] ${
+            // Free in the room it fits the stage's height too, so it stays inside it turned any way, from above as well.
+            rise ? "w-[min(92cqw,125cqh)] sm:w-[min(80cqw,125cqh)]" : "w-[92%] sm:w-[80%]"
+          }`}
           style={{
             aspectRatio: "2 / 1",
             transformStyle: "preserve-3d",
-            transform: "translate(-50%, -50%) translateY(var(--y)) scale(var(--s)) rotateX(var(--t)) rotateZ(var(--a))",
+            transform: "translate(-50%, -50%) translate(var(--ox, 0px), var(--oy, 0px)) translateY(var(--y)) scale(var(--s)) rotateX(var(--t)) rotateZ(var(--a))",
           }}
         >
           {/* The tower under the slab: four faces hanging down, fading out. */}

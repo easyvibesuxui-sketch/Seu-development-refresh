@@ -6,17 +6,15 @@ import { withBase } from "@/data/projects";
 
 /*
  * The visitor's own two hands holding the tablet, first person, the same hands (Kling renders)
- * that take it from Mariam at the end of the handover clip. There is no free finger: the screen
- * is pressed by the thumb of the hand that holds it. The mouse pointer stays as it is; a press
- * on the left half of the screen dips the left thumb, on the right half the right one, and the
- * screen rings where it was pressed. Touch screens get the ring only (the real finger is there).
- * Reduced motion: the thumb swaps without the dip.
+ * that take it from Mariam at the end of the handover clip, as if talking to Mariam through it:
+ * the left hand holds it and stays still, the right one presses. The mouse pointer stays as it
+ * is; every press anywhere on the screen, mouse or finger, dips the right thumb and rings the
+ * screen where it was pressed. Reduced motion: the thumb swaps without the dip.
  */
-type Side = "left" | "right";
 type Ripple = { id: number; x: number; y: number; touch: boolean };
 
 export default function HoldingHands({ zone }: { zone: React.RefObject<HTMLElement | null> }) {
-  const [press, setPress] = useState<Side | null>(null);
+  const [press, setPress] = useState(false);
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [mounted, setMounted] = useState(false);
   const since = useRef(0);
@@ -40,15 +38,13 @@ export default function HoldingHands({ zone }: { zone: React.RefObject<HTMLEleme
       const touch = e.pointerType !== "mouse";
       if (!touch && e.button !== 0) return;
       ripple(e.clientX, e.clientY, touch);
-      if (touch) return;
-      const box = el.getBoundingClientRect();
       since.current = performance.now();
-      setPress(e.clientX < box.left + box.width / 2 ? "left" : "right");
+      setPress(true);
     };
     // A quick click still shows the whole press.
     const onUp = () => {
       const left = Math.max(0, 220 - (performance.now() - since.current));
-      timers.push(window.setTimeout(() => setPress(null), left));
+      timers.push(window.setTimeout(() => setPress(false), left));
     };
     // Capture: controls inside the tablet stop their own pointerdown from bubbling.
     el.addEventListener("pointerdown", onDown, true);
@@ -64,12 +60,13 @@ export default function HoldingHands({ zone }: { zone: React.RefObject<HTMLEleme
 
   return (
     <>
-      {(["left", "right"] as const).map((side) => (
-        <span key={side} aria-hidden className={`grip grip--${side}`} data-press={press === side || undefined}>
-          <img src={withBase(`/assistant/hand-${side}-rest.webp`)} alt="" className="grip__img" draggable={false} />
-          <img src={withBase(`/assistant/hand-${side}-press.webp`)} alt="" className="grip__img grip__img--press" draggable={false} />
-        </span>
-      ))}
+      <span aria-hidden className="grip grip--left">
+        <img src={withBase("/assistant/hand-left-rest.webp")} alt="" className="grip__img" draggable={false} />
+      </span>
+      <span aria-hidden className="grip grip--right" data-press={press || undefined}>
+        <img src={withBase("/assistant/hand-right-rest.webp")} alt="" className="grip__img" draggable={false} />
+        <img src={withBase("/assistant/hand-right-press.webp")} alt="" className="grip__img grip__img--press" draggable={false} />
+      </span>
       {mounted &&
         createPortal(
           ripples.map((r) => <span key={r.id} className="tap-ripple" data-touch={r.touch || undefined} style={{ left: r.x, top: r.y }} aria-hidden />),

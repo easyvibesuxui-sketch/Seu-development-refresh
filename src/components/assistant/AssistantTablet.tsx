@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { blockById, unitsOn, varketiliBlocks, type Unit } from "@/data/inventory";
 import { projects, statusIn, withBase } from "@/data/projects";
 import { MODELS, UI, type Lang, type Model } from "@/data/assistant";
-import Floor3D, { HOLO_HANDOFF, slabWidth } from "@/components/project/Floor3D";
+import Floor3D, { HOLO_HANDOFF, type RiseFrom } from "@/components/project/Floor3D";
 import SunDial from "@/components/ui/SunDial";
 import Icon from "@/components/ui/Icon";
 import HoloBlock from "./HoloBlock";
@@ -25,15 +26,15 @@ export type TabletView = "projects" | "block" | "film";
  * the projects, the block as a hologram, a floor's plan and a finished project's film on the
  * left, and the conversation with Mariam (her words, the quick replies, the question field)
  * beside it, under it on a phone. A floor opened on the hologram (a click, the floor list, the
- * chat) plays as one shot: the floor glides to the middle as the block clears, turns solid and
- * tips back flat into the floor plan seen from above; going back plays it in reverse. A flat
- * opens in the assistant's drawer. The time-of-day bar along the bottom is the site's own.
+ * chat) plays as one shot: its slice lifts as the block clears, and the floor rises from it out
+ * of the tablet into the room (`stage`, beside Mariam, while the tablet is lowered), turning
+ * solid as it tips into 3D; there it turns any way round, or is looked down on from above.
+ * Going back sinks it into the tablet again. A flat opens in the assistant's drawer. The
+ * time-of-day bar along the bottom is the site's own.
  */
-/** How long the hologram stays up after a floor opens (it hands over at HOLO_HANDOFF), and how long the plan stays after going back. */
+/** How long the hologram stays up after a floor opens (it hands over at HOLO_HANDOFF), and how long the floor stays after going back. */
 const LIFT_MS = HOLO_HANDOFF * 1000 + 500;
-const DROP_MS = 650;
-/** The plan's inset on the screen (inset-2 / sm:inset-x-4), for the width the hologram floor grows to. */
-const planWidth = (boxW: number) => slabWidth(boxW - (window.matchMedia("(min-width: 640px)").matches ? 32 : 16));
+const DROP_MS = 750;
 
 export default function AssistantTablet({
   lang,
@@ -51,6 +52,7 @@ export default function AssistantTablet({
   onUnit,
   onReplay,
   onLook,
+  stage,
 }: {
   lang: Lang;
   view: TabletView;
@@ -73,6 +75,8 @@ export default function AssistantTablet({
   onReplay: () => void;
   /** A project pointed at (hover or keyboard focus) or let go: the view in the room turns to its model. */
   onLook?: (id: string | null) => void;
+  /** Where an open floor stands in the room, beside Mariam. */
+  stage: HTMLElement | null;
 }) {
   const t = (l: { ka: string; en: string }) => l[lang];
   const screenRef = useRef<HTMLDivElement>(null);
@@ -111,6 +115,10 @@ export default function AssistantTablet({
     return () => window.clearTimeout(id);
   }, [drop]);
   const holo = onBlockView && (floor === null || lift !== null);
+  // Where the hologram's slice was as it handed over: the floor rises from there and sinks back to it.
+  const slice = useRef<RiseFrom | null>(null);
+  const onLift = useCallback((r: RiseFrom) => (slice.current = r), []);
+  const riseFrom = useCallback(() => slice.current, []);
   const plan = onBlockView ? (floor ?? drop) : null;
 
   // A floor asked for while the hologram was not up yet: open it once the hologram is on.
@@ -140,7 +148,7 @@ export default function AssistantTablet({
           role="region"
           aria-label={lang === "ka" ? "პლანშეტი" : "Tablet"}
         >
-          <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)_auto]">
+          <div className="tablet__main grid min-h-0 grid-rows-[auto_minmax(0,1fr)_auto]">
             {/* Top of the screen: where we are, a step back, and on a block its blocks and floors. */}
             <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-3 sm:px-5 sm:pt-4">
               <div className="flex min-w-0 items-center gap-2">
@@ -200,7 +208,7 @@ export default function AssistantTablet({
               )}
             </header>
 
-            <div className="relative min-h-0">
+            <div className="tablet__view relative min-h-0">
               {/* The projects, as the models stand in the showroom. */}
               {view === "projects" && (
                 <ul className="assistant-fade-in grid h-full grid-cols-3 content-center gap-2 p-2 sm:gap-4 sm:p-4" aria-label={t(UI.projects)}>
@@ -272,10 +280,10 @@ export default function AssistantTablet({
                 </div>
               )}
 
-              {/* The open floor, and over it the block as a hologram; both are up while one becomes the other. */}
+              {/* The open floor stands in the room (rising from the hologram, which stays up while one
+                  becomes the other); the screen keeps how many of its flats are free. */}
               {plan !== null && (
-                <div key={`${block}-${opens}`} className="absolute inset-2 sm:inset-x-4 sm:inset-y-2">
-                  <Floor3D units={unitsOn(block, plan)} fill={fill} onOpen={onUnit} fit sun={false} bare intro="holo" leaving={floor === null} flat />
+                <div className="absolute inset-2 sm:inset-x-4 sm:inset-y-2">
                   <p
                     className={`label pointer-events-none absolute left-3 top-3 rounded-full bg-seu-ink/70 px-3 py-1.5 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-opacity duration-500 ${floor !== null && lift === null ? "opacity-100" : "opacity-0"}`}
                   >
@@ -283,7 +291,15 @@ export default function AssistantTablet({
                   </p>
                 </div>
               )}
-              {holo && <HoloBlock key={block} block={block} floors={floors} lang={lang} picked={lift} onPick={onFloor} planWidth={planWidth} />}
+              {plan !== null &&
+                stage &&
+                createPortal(
+                  <div key={`${block}-${opens}`} className="h-full w-full">
+                    <Floor3D units={unitsOn(block, plan)} fill={fill} onOpen={onUnit} fit sun={false} bare intro="holo" leaving={floor === null} rise={riseFrom} />
+                  </div>,
+                  stage,
+                )}
+              {holo && <HoloBlock key={block} block={block} floors={floors} lang={lang} picked={lift} onPick={onFloor} onLift={onLift} />}
             </div>
 
             <div className="relative z-20 flex justify-center px-3 pb-2 pt-1 sm:pb-4">

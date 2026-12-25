@@ -14,9 +14,10 @@ import { HOLO_HANDOFF } from "@/components/project/Floor3D";
  * (roof, the balcony floors, the floors with fins, the ground floor, the emitter) so the stack
  * on screen always has the block's real floor count. It powers on like a projector: the disc,
  * the beam, then the floors bottom up. Pointing at a floor lights its slice and names it; a click
- * (or Enter) glides that slice to the middle of the screen as the rest clears, and it becomes
- * the floor's plan, seen from above (Floor3D's "holo" intro takes over in the same spot). The arrow keys walk
- * the floors. Reduced motion shows the still render, no power-on.
+ * (or Enter) lifts that slice a little out of the block as the rest clears, and the floor rises
+ * from it out of the tablet into the room (Floor3D's "holo" intro takes over in the same spot,
+ * reported by `onLift`). The arrow keys walk the floors. Reduced motion shows the still render,
+ * no power-on.
  */
 const REDUCE = "(prefers-reduced-motion: reduce)";
 
@@ -92,8 +93,10 @@ type Layout = {
 const ON_DISC = 0.35;
 const ON_BEAM: [start: number, length: number] = [0.2, 0.35];
 const ON_FLOORS: [start: number, spread: number, each: number] = [0.45, 0.85, 0.2];
-/** A pick, in ms: the floor glides to the middle of the screen as the rest clears, then hands over. */
+/** A pick, in ms: the floor lifts out of the block as the rest clears, then hands over. */
 const LIFT = 800;
+/** How far the picked slice lifts, in floor heights. */
+const LIFT_BY = 0.5;
 const HAND_AT = HOLO_HANDOFF * 1000;
 const HAND = 450;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -105,7 +108,7 @@ export default function HoloBlock({
   lang,
   picked,
   onPick,
-  planWidth,
+  onLift,
 }: {
   block: string;
   floors: number;
@@ -113,8 +116,8 @@ export default function HoloBlock({
   /** A floor being opened: it glides to the middle while the rest clears, and becomes the plan. */
   picked: number | null;
   onPick: (floor: number) => void;
-  /** How wide the opened floor's plan arrives on a screen this wide, so the floor grows to it. */
-  planWidth: (boxW: number) => number;
+  /** Where the picked slice is as it hands over (its middle and width on the screen, px), for the floor to rise from. */
+  onLift?: (slice: { x: number; y: number; w: number }) => void;
 }) {
   const t = (en: string, ka: string) => (lang === "ka" ? ka : en);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -160,12 +163,20 @@ export default function HoloBlock({
   }, [box, stack]);
 
   // What the frame shows, read by the drawing loop without restarting it.
-  const live = useRef({ hover, picked, layout, stack, pickedAt: 0, bornAt: 0, planWidth });
+  const live = useRef({ hover, picked, layout, stack, pickedAt: 0, bornAt: 0 });
   useEffect(() => {
     const prev = live.current.picked;
-    live.current = { ...live.current, hover, picked, layout, stack, planWidth };
-    if (picked !== null && prev === null) live.current.pickedAt = performance.now();
-  }, [hover, picked, layout, stack, planWidth]);
+    live.current = { ...live.current, hover, picked, layout, stack };
+    if (picked === null || prev !== null) return;
+    live.current.pickedAt = performance.now();
+    // Tell where the slice will be as it hands over, so the floor rises from that very spot.
+    const fl = layout?.floors[picked - 1];
+    const root = rootRef.current;
+    if (!fl || !layout || !root) return;
+    const r = root.getBoundingClientRect();
+    const w = (TOWER[1] - TOWER[0]) * layout.k;
+    onLift?.({ x: r.left + layout.x + (TOWER[0] + TOWER[1]) * 0.5 * layout.k, y: r.top + fl.y + fl.h * (0.5 - LIFT_BY), w });
+  }, [hover, picked, layout, stack, onLift]);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -210,8 +221,8 @@ export default function HoloBlock({
         blit(b, y, h, 3.2 * a * (1 - a));
         ctx.globalCompositeOperation = "source-over";
       };
-      // A pick: the floor glides to the middle of the screen and grows to the plan's width while
-      // the rest clears (floors above drift up, those below sink), then fades as the plan takes over.
+      // A pick: the floor lifts a little while the rest clears (floors above drift up, those below
+      // sink), then fades as the floor rising into the room takes over from it.
       const since = s.picked === null || reduce ? 0 : now - s.pickedAt;
       const e = s.picked === null ? 0 : reduce ? 1 : inOut(clamp01(since / LIFT));
       const rest = 1 - e;
@@ -238,22 +249,20 @@ export default function HoloBlock({
         const fl = L.floors[lit - 1];
         const b = s.stack[lit - 1];
         const towerW = (TOWER[1] - TOWER[0]) * L.k;
-        const grow = s.picked !== null ? 1 + (s.planWidth(box.w) / towerW - 1) * e : 1;
-        const cy = fl.y + fl.h / 2 + (s.picked !== null ? (box.h / 2 - (fl.y + fl.h / 2)) * e : 0);
-        const y = cy - (fl.h * grow) / 2;
+        const y = fl.y - (s.picked !== null ? fl.h * LIFT_BY * e : 0);
         const a = s.picked !== null ? bandA : on(lit - 1);
-        if (s.picked !== null) blit(b, y, fl.h, a, 0, grow);
+        if (s.picked !== null) blit(b, y, fl.h, a);
         ctx.globalCompositeOperation = "lighter";
-        blit(b, y, fl.h, (s.picked !== null ? 0.9 : 0.75) * a, 0, grow);
+        blit(b, y, fl.h, (s.picked !== null ? 0.9 : 0.75) * a);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = a;
-        const tw = towerW * grow;
+        const tw = towerW;
         const tx = L.x + (SRC_W * L.k - tw) / 2;
         ctx.strokeStyle = "rgb(255 255 255 / 0.95)";
         ctx.lineWidth = 1.5;
         ctx.shadowColor = "rgb(104 240 255 / 0.95)";
         ctx.shadowBlur = 14;
-        ctx.strokeRect(tx, y + 0.75, tw, fl.h * grow - 1.5);
+        ctx.strokeRect(tx, y + 0.75, tw, fl.h - 1.5);
         ctx.shadowBlur = 0;
       }
       ctx.globalAlpha = 1;
@@ -270,7 +279,7 @@ export default function HoloBlock({
         ctx.fillStyle = g;
         ctx.fillRect(rx, ry, rw, rh);
       };
-      // The sides let go while a picked floor grows past them.
+      // The sides let go as the block clears for a pick.
       ctx.globalAlpha = rest;
       edge(left, 0, left + fx, 0, left - 1, 0, fx + 1, box.h);
       edge(right, 0, right - fx, 0, right - fx, 0, fx + 1, box.h);

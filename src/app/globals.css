@@ -2671,28 +2671,46 @@ body:has(.presentation) .call-fab {
 /* ---------- Assistant: the tablet Mariam hands over ---------- */
 .tablet-stage {
   perspective: 1900px;
+  /* Lowered while a floor stands out in the room, raised again as it goes back. */
+  transition: height 0.7s cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 /* The tablet is where the visit runs, with Mariam's conversation on it, held low so the room
    (Mariam and the models) stays in view above and beside it. On phones it fills the screen below
    a band of the room (the conversation under the picture); from tablets up it is a landscape
-   screen at the bottom, about 62% of the width (the conversation beside the picture).
+   screen at the bottom, about 62% of the width (the conversation beside the picture). While a
+   floor stands out in the room (data-low) it is lowered: shorter from the top, its foot and the
+   hands where they were (on a phone the room's band above it grows to half the screen).
    AssistantRoom's tabletTop() mirrors these sizes. */
-.tablet-dock {
+.showroom {
   --dock-top: calc(78px + clamp(64px, 14svh, 130px));
+  --dock-top-low: max(var(--dock-top), 50svh);
   --tablet-ratio: auto;
-  --tablet-w: calc(100vw - 16px);
-  --tablet-h: calc(100svh - var(--dock-top) - 8px);
-  top: var(--dock-top);
+  /* On a phone the tablet leaves room at its lower corners for the hands holding it. */
+  --tablet-w: calc(100vw - 44px);
+  --tablet-h: calc(100svh - var(--dock-top) - 30px);
+}
+
+.showroom[data-low] {
+  --tablet-h: calc(100svh - var(--dock-top-low) - 30px);
+}
+
+.tablet-dock {
+  bottom: 30px;
   will-change: transform;
 }
 
 @media (min-width: 768px) {
-  .tablet-dock {
-    --tablet-ratio: 16 / 10;
+  .showroom {
     --tablet-w: min(max(62vw, 760px), calc(100vw - 64px), 1080px, calc((100svh - 200px) * 1.6));
-    --tablet-h: auto;
+    --tablet-h: calc(var(--tablet-w) / 1.6);
+  }
+  .showroom[data-low] {
+    --tablet-h: calc(var(--tablet-w) / 1.6 * 0.6);
+  }
+  .tablet-dock {
     top: 0;
+    bottom: 0;
     /* The dock spans the screen; around the tablet, a finger reaches the room to drag it. */
     pointer-events: none;
   }
@@ -2823,6 +2841,57 @@ body:has(.presentation) .call-fab {
   background-color: rgb(8 14 22 / 0.82);
 }
 
+/* Lowered on a phone: the screen keeps its top bar and the time of day, and the conversation the
+   rest. (!important: this sheet sits in the components layer, under the screen's own utilities.) */
+@media (max-width: 767px) {
+  .showroom[data-low] .tablet__screen {
+    grid-template-rows: auto minmax(0, 1fr) !important;
+  }
+  .showroom[data-low] .tablet__view {
+    display: none;
+  }
+}
+
+/* Lowered, the quick replies keep to one line (scrolled sideways) so the conversation keeps its room. */
+.showroom[data-low] .tablet__replies {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+}
+
+/* ---------- A floor out in the room, beside Mariam, above the lowered tablet ---------- */
+/* The room is framed with Mariam on the left (AssistantRoom, LOW_MARIAM) and the floor stands to
+   her right; on a phone and an upright tablet it takes the band's width. Only lowered does it take
+   touches (while it rises or sinks the tablet under it keeps them). */
+.room-floor {
+  position: absolute;
+  z-index: 15;
+  left: 31vw;
+  right: 3vw;
+  top: 92px;
+  bottom: calc(28px + var(--tablet-w) / 1.6 * 0.6);
+  pointer-events: none;
+}
+
+.showroom[data-low] .room-floor > * {
+  pointer-events: auto;
+}
+
+@media (min-width: 768px) and (max-aspect-ratio: 6 / 5) {
+  .room-floor {
+    left: 4vw;
+    right: 4vw;
+  }
+}
+
+@media (max-width: 767px) {
+  .room-floor {
+    left: 8px;
+    right: 8px;
+    top: 74px;
+    bottom: calc(100svh - var(--dock-top-low) + 6px);
+  }
+}
+
 .tablet__camera {
   position: absolute;
   top: 50%;
@@ -2938,7 +3007,8 @@ body:has(.presentation) .call-fab {
 
 /* ---------- The visitor's hands holding the tablet ---------- */
 /* Placed from the Kling render (shares of the tablet width), scaled about the grip so the thumb
-   stays on the tablet's edge. Hidden on phones: the portrait tablet is pressed by a real finger. */
+   stays on the tablet's edge. On a phone the tablet is narrower and shorter, so they show at its
+   lower corners with the thumbs on its frame. */
 .grip {
   --s: 0.64;
   position: absolute;
@@ -2966,7 +3036,7 @@ body:has(.presentation) .call-fab {
 
 @media (max-width: 767px) {
   .grip {
-    display: none;
+    --s: 0.7;
   }
 }
 
@@ -2990,10 +3060,6 @@ body:has(.presentation) .call-fab {
 
 .grip[data-press] .grip__img:not(.grip__img--press) {
   opacity: 0;
-}
-
-.grip--left[data-press] .grip__img {
-  transform: translate(1.2%, 0.8%) rotate(2deg);
 }
 
 .grip--right[data-press] .grip__img {
@@ -3049,7 +3115,8 @@ body:has(.presentation) .call-fab {
     animation: none;
     filter: blur(1.5px);
   }
-  .room__img {
+  .room__img,
+  .tablet-stage {
     transition: none;
   }
   .holo__canvas,

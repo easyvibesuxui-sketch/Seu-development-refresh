@@ -15,6 +15,7 @@ import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import AssistantFloorDrawer from "./AssistantFloorDrawer";
 import AssistantRoom, { introCropX } from "./AssistantRoom";
+import { HOLO_HANDOFF } from "@/components/project/Floor3D";
 import AssistantTablet, { type TabletView } from "./AssistantTablet";
 
 type Scene = "door" | "intro" | "tablet";
@@ -27,6 +28,10 @@ const RECORDED = new Set<string>(RECORDED_ANSWERS);
 
 /** The cross-fade of Mariam's clips in the room over the still (ms), mirroring `.room__turn` in globals.css. */
 const TURN_FADE_MS = 400;
+/** A floor opened: the tablet is lowered this long after the click, once the floor has begun to rise out of it (ms). */
+const LOWER_MS = HOLO_HANDOFF * 1000 + 300;
+/** How far the view pushes in on a project's model: pointed at on the tablet, or picked. */
+const PUSH_POINTED = 0.4;
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
@@ -39,10 +44,11 @@ const subscribeReducedMotion = (change: () => void) => {
 /**
  * The assistant's showroom, self-contained: walk in while Mariam greets you, she hands you a tablet
  * without stopping (one take), and from then on you stand in the room with it (AssistantRoom): the
- * models and Mariam stay in view around it, and she presents a project when it opens (TURN_CLIPS),
- * and the visit runs on the tablet: the projects, the Varketili block as a hologram,
- * a floor's plan, a finished project's film, and the conversation with Mariam beside them. A flat
- * opens in a drawer. Buttons, cards and chat answers all go through `perform`, so they play the
+ * models and Mariam stay in view around it, a project picked comes towards the visitor as if on
+ * rails, and she presents it (TURN_CLIPS); the visit runs on the tablet: the projects, the
+ * Varketili block as a hologram, a finished project's film, and the conversation with Mariam
+ * beside them. A floor opened on the hologram rises out of the tablet and stands in the room
+ * beside Mariam, to be turned any way round, while the tablet is lowered. A flat opens in a drawer. Buttons, cards and chat answers all go through `perform`, so they play the
  * same way. The language is the path's (/assistant/ Georgian, /en/assistant/ English); switching
  * rewrites the address without leaving the room. The chat answers through `engine`: the
  * templates today, an AI later (see data/chat.ts).
@@ -366,9 +372,29 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     if (d) d.style.transform = x || y ? `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)` : "";
   }, []);
   const film = MODELS.find((m) => m.id === tab.film) ?? null;
-  // The view turns to the model pointed at on the tablet, or to the open project's.
+  // The view turns to the model pointed at on the tablet, or to the open project's, and pushes in
+  // on it (part of the way for one only pointed at).
   const lookId = hovered ?? (tab.view === "block" ? "varketili" : tab.view === "film" ? tab.film : null);
   const lookAt = MODELS.find((m) => m.id === lookId);
+  const look = lookAt ? { x: lookAt.at.x / 100, y: lookAt.at.y / 100 } : null;
+  const push = !lookAt ? 0 : hovered ? PUSH_POINTED : 1;
+  // A floor out in the room: the tablet is lowered once it has begun to rise (the room frames
+  // Mariam beside it), and raised again as soon as it goes back.
+  const floorOut = scene === "tablet" && tab.view === "block" && tab.floor !== null;
+  const [lowered, setLowered] = useState(false);
+  const [wasOut, setWasOut] = useState(floorOut);
+  if (wasOut !== floorOut) {
+    setWasOut(floorOut);
+    if (!floorOut) setLowered(false);
+  }
+  useEffect(() => {
+    if (!floorOut) return;
+    const id = window.setTimeout(() => setLowered(true), still.current ? 0 : LOWER_MS);
+    return () => window.clearTimeout(id);
+  }, [floorOut]);
+  const low = floorOut && lowered;
+  // Where the open floor stands in the room.
+  const [floorStage, setFloorStage] = useState<HTMLDivElement | null>(null);
   const turnModel = turn ? MODELS.find((m) => m.id === turn.model) : undefined;
 
   // A visit is booked right here: Mariam takes the number, nothing leaves the showroom.
@@ -474,7 +500,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         <li ref={chatEnd} aria-hidden className="h-px" />
       </ol>
       <div className="border-t border-white/10 px-3 pb-3 pt-2 sm:px-4 sm:pb-4">
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 md:flex-wrap md:overflow-visible" data-lenis-prevent>
+        <div className="tablet__replies -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 md:flex-wrap md:overflow-visible" data-lenis-prevent>
           {REPLIES.map((r) => (
             <button key={r.id} type="button" onClick={() => act(r.id)} className="chip ctl-sm shrink-0 rounded-full border-white/40 px-3 text-[12px] text-white">
               {t(r.label)}
@@ -500,7 +526,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 
   return (
-    <main lang={lang} className="tone-dark fixed inset-0 overflow-clip bg-seu-ink text-white">
+    <main lang={lang} data-low={low || undefined} className="showroom tone-dark fixed inset-0 overflow-clip bg-seu-ink text-white">
       {/* Door: the first frame of the intro (framed as the clip, so the clip starts on it). */}
       {(scene === "door" || scene === "intro") && (
         <div className="absolute inset-0">
@@ -519,7 +545,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
           day, evening or night light by the site clock, and Mariam presenting a model when its
           project opens (her clip over her place in the still, cross-faded in and out). */}
       {scene === "tablet" && (
-        <AssistantRoom phase={phase} look={lookAt ? lookAt.at.x / 100 : null} hold={turnModel && !turn?.leaving ? turnModel.at.x / 100 : null} intro={clipOut} onSway={sway}>
+        <AssistantRoom phase={phase} look={look} push={push} hold={turnModel && !turn?.leaving ? turnModel.at.x / 100 : null} low={low} intro={clipOut} onSway={sway}>
           {turn && TURN_CLIPS[turn.model] && <TurnClip key={turn.n} name={TURN_CLIPS[turn.model]!} leaving={!!turn.leaving} onDone={presented} />}
         </AssistantRoom>
       )}
@@ -559,9 +585,12 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
             onUnit={onTabUnit}
             onReplay={onReplay}
             onLook={setHovered}
+            stage={floorStage}
           />
         </div>
       )}
+      {/* An open floor, out in the room beside Mariam, above the lowered tablet. */}
+      {scene === "tablet" && <div ref={setFloorStage} className="room-floor" />}
 
       {/* Top bar: back to the gate, logo, voice, language. */}
       <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 p-4 md:p-8">
