@@ -2854,6 +2854,12 @@ body:has(.presentation) .call-fab {
   }
 }
 
+/* Out in the air the building itself is where a floor is chosen; the lowered tablet's view is too
+   short for the hologram, whose hint would run over the floor numbers, so it gives way. */
+.showroom[data-air] .tablet__view {
+  visibility: hidden;
+}
+
 /* Lowered, the quick replies keep to one line (scrolled sideways) so the conversation keeps its room. */
 .showroom[data-low] .tablet__replies {
   flex-wrap: nowrap !important;

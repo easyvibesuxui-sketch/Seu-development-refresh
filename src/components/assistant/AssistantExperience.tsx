@@ -623,7 +623,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
       )}
       {/* Out in the air beside the Varketili blocks, to choose a floor on the building. */}
       {scene === "tablet" && air && (
-        <AirView key={air.n} air={air} lang={lang} open={tab.view === "block" ? tab.floor : null} block={tab.block} onUp={upThere} onIn={airDone} onPick={pickInAir} />
+        <AirView key={air.n} air={air} lang={lang} phase={phase} open={tab.view === "block" ? tab.floor : null} block={tab.block} onUp={upThere} onIn={airDone} onPick={pickInAir} />
       )}
       {/* The intro in one take: the walk-in, Mariam's greeting and the hand-over; its last frame
           dissolves into the room. Eased into the evening or night grade as she walks up. It loads
@@ -730,6 +730,7 @@ const AIR_PHONE = { roof: 0.27, foot: 0.8, top: 84, x: 0.5 };
 function AirView({
   air,
   lang,
+  phase,
   open,
   block,
   onUp,
@@ -738,6 +739,7 @@ function AirView({
 }: {
   air: NonNullable<Air>;
   lang: Lang;
+  phase: "day" | "dusk" | "night";
   open: number | null;
   block: string;
   onUp: () => void;
@@ -795,7 +797,7 @@ function AirView({
     <div className="air absolute inset-0 overflow-hidden" data-stage={air.stage} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUpDrag} onPointerCancel={onUpDrag}>
       {box && (
         <div className="absolute left-0 touch-pan-y" style={{ width: box.w, height: box.h, top: box.top, transform: `translate3d(${x.toFixed(1)}px, 0, 0)` }}>
-          <img src={withBase(AIR.still)} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+          <img src={withBase(AIR.still[phase])} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
           {up && (
             <svg viewBox={`0 0 100 ${100 / AIR.ratio}`} preserveAspectRatio="none" className="air__floors absolute inset-0 h-full w-full" onPointerLeave={() => setHover(null)}>
               {floors.map((f, i) => (

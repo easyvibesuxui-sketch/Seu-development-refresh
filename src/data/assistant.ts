@@ -286,7 +286,8 @@ export const WALKS: Partial<Record<string, { to: string; back: string; at: { x: 
 export const AIR = {
   out: "flyout",
   in: "flyin",
-  still: "/assistant/air-varketili.jpg",
+  /** The still by the site clock (Kling repaints of the day still, same framing). */
+  still: { day: "/assistant/air-varketili.jpg", dusk: "/assistant/air-varketili-dusk.jpg", night: "/assistant/air-varketili-night.jpg" },
   ratio: 1920 / 1080,
   facades: {
     v2: [
