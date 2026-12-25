@@ -2943,19 +2943,24 @@ body:has(.presentation) .call-fab {
   transition: opacity 0.7s ease;
 }
 
-/* Mariam's clip over her place in the still (placed inline at CLIP_FRAME): cross-faded in and out
-   (TURN_FADE_MS in AssistantExperience), its edges feathered into the wide still around it. */
-.room__turn {
+/* Mariam over her place in the still (placed inline at CLIP_FRAME): her walk clips and the frame she
+   stands in beside a model (MariamWalk in AssistantExperience), its edges feathered into the wide
+   still around it. Shown and hidden at once (each clip starts and ends on the frame under it); only
+   a frame she leaves without walking fades (WALK_FADE_MS). */
+.room__walk {
   position: absolute;
   opacity: 0;
-  transition: opacity 0.4s ease;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent), linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
   -webkit-mask-composite: source-in;
   mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent), linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
   mask-composite: intersect;
 }
 
-.room__turn[data-on] {
+.room__walk--fade {
+  transition: opacity 0.4s ease;
+}
+
+.room__walk[data-on] {
   opacity: 1;
 }
 

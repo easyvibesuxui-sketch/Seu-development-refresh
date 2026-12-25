@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { withBase } from "@/data/projects";
 import { unitById } from "@/data/inventory";
 import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
-import { ASSISTANT_NAME, CLIP_FRAME, INTRO_CLIP, lineId, textVoiceId, LINES, MODELS, REPLIES, TURN_CLIPS, UI, VIEW, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
+import { ASSISTANT_NAME, CLIP_FRAME, INTRO_CLIP, lineId, MARIAM_X, MARIAM_Y, textVoiceId, LINES, MODELS, REPLIES, UI, VIEW, WALKS, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
 import { CANT_ANSWER, questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
 import { useSunLight } from "@/lib/sunClock";
@@ -26,8 +26,8 @@ type Pick = { block: string; floor: number; unit?: string };
 
 const RECORDED = new Set<string>(RECORDED_ANSWERS);
 
-/** The cross-fade of Mariam's clips in the room over the still (ms), mirroring `.room__turn` in globals.css. */
-const TURN_FADE_MS = 400;
+/** Mariam's frame beside a model fading back to her place in the still (ms), mirroring `.room__walk--fade` in globals.css. */
+const WALK_FADE_MS = 400;
 /** A floor opened: the tablet is lowered this long after the click, once the floor has begun to rise out of it (ms). */
 const LOWER_MS = HOLO_HANDOFF * 1000 + 300;
 /** How far the view pushes in on a project's model: pointed at on the tablet, or picked. */
@@ -45,7 +45,7 @@ const subscribeReducedMotion = (change: () => void) => {
  * The assistant's showroom, self-contained: walk in while Mariam greets you, she hands you a tablet
  * without stopping (one take), and from then on you stand in the room with it (AssistantRoom): the
  * models and Mariam stay in view around it, a project picked comes towards the visitor as if on
- * rails, and she presents it (TURN_CLIPS); the visit runs on the tablet: the projects, the
+ * rails, and she walks over to it (WALKS); the visit runs on the tablet: the projects, the
  * Varketili block as a hologram, a finished project's film, and the conversation with Mariam
  * beside them. A floor opened on the hologram rises out of the tablet and stands in the room
  * beside Mariam, to be turned any way round, while the tablet is lowered. A flat opens in a drawer. Buttons, cards and chat answers all go through `perform`, so they play the
@@ -78,14 +78,18 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const voice = useRef<HTMLAudioElement | null>(null);
   const still = useRef(false);
   const opens = useRef(0);
-  const turns = useRef(0);
   const saidCount = useRef(0);
   const dock = useRef<HTMLDivElement>(null);
   // The project pointed at on the tablet, which the view turns towards.
   const [hovered, setHovered] = useState<string | null>(null);
-  // Mariam presenting a model in the room: which one, and a new key for each time it plays;
-  // `leaving` once another project is picked meanwhile (the clip fades, the view is let go).
-  const [turn, setTurn] = useState<{ model: string; n: number; leaving?: boolean } | null>(null);
+  // The model whose project is open, which Mariam walks over to (null: her place).
+  const [walkTo, setWalkTo] = useState<string | null>(null);
+  // Where Mariam is in the room: beside a model (`at`) or at her place (null), the walk under way
+  // (to `clip.model`, or `back` from it to her place) and a key for each walk; `gone`: she was
+  // beside that model and fades back to her place without walking.
+  const [walk, setWalk] = useState<Walk>({ at: null, clip: null, n: 0, gone: null });
+  // A walk clip that cannot play turns her walks off for the visit (she stays at her place).
+  const [walksOn, setWalksOn] = useState(true);
   const t = (l: Line) => l[lang];
   // Reduced motion skips the intro, so the door does not load its clip (and the server render assumes it).
   const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => true);
@@ -162,56 +166,54 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 
   const varketili = MODELS.find((m) => m.id === "varketili")!;
 
-  /**
-   * Mariam turns and presents the model of the project just opened, behind the tablet, once. Only
-   * by day: her clips are daylight takes and are not regraded to sit in the evening or night still.
-   * Not with reduced motion, nor in a hidden page (it would play unseen); one at a time. Another
-   * project opened while she presents one: her clip fades away and the view follows the pick (no
-   * new clip starts over it); the same project again: she goes on. A pick that lands while her
-   * clip is still fading (Projects, then a card at once) lets the fade finish and starts nothing,
-   * the same as a switch through the chat. Nothing waits for her clip, whatever its length.
+  /*
+   * Mariam walks over to the model of the open project and stays beside it; back to the projects,
+   * she walks back to her place. Each walk plays to its end: a project picked meanwhile waits for
+   * it, then she walks back and on to the new one (nothing on the tablet waits for her). Only by
+   * day (her clips are daylight takes, not regraded for the evening or night still) and not with
+   * reduced motion; otherwise, or once dusk falls while she stands beside a model, she is simply
+   * at her place (fading back to it).
    */
-  const present = useCallback(
-    (model: string) => {
-      const can = !!TURN_CLIPS[model] && !still.current && phase === "day" && !document.hidden;
-      turns.current += 1;
-      const n = turns.current;
-      // A clip that is fading away is never cut: it fades out in full, and no new one starts over it.
-      setTurn((x) => (x ? (x.leaving || x.model === model ? x : { ...x, leaving: true }) : can ? { model, n } : x));
-    },
-    [phase],
-  );
-  const presented = useCallback(() => setTurn(null), []);
-  /** Another project picked while Mariam presents one: her clip fades away and the view follows the pick. */
-  const leaveTurn = useCallback(() => setTurn((x) => (x && !x.leaving ? { ...x, leaving: true } : x)), []);
+  const canWalk = walksOn && phase === "day" && !reduced && scene === "tablet";
+  const target = canWalk && walkTo && WALKS[walkTo] ? walkTo : null;
+  if (!walk.clip && walk.at !== target) {
+    if (!canWalk) setWalk((w) => ({ ...w, at: null, gone: w.at }));
+    else if (walk.at) setWalk((w) => ({ ...w, clip: { model: w.at!, back: true }, n: w.n + 1 }));
+    else if (target) setWalk((w) => ({ ...w, clip: { model: target, back: false }, n: w.n + 1, gone: null }));
+  }
+  const walked = useCallback(() => setWalk((w) => (w.clip ? { ...w, at: w.clip.back ? null : w.clip.model, clip: null } : w)), []);
+  const cantWalk = useCallback(() => {
+    setWalksOn(false);
+    setWalk((w) => ({ ...w, at: null, clip: null, gone: null }));
+  }, []);
+  const faded = useCallback(() => setWalk((w) => ({ ...w, gone: null })), []);
 
   /** A project from its card or the chat: Varketili's block as a hologram, a finished one's film. */
   const goToModel = useCallback(
     (m: Model) => {
       setPick(null);
       setHovered(null);
+      setWalkTo(m.id);
       if (m.project === "varketili") {
-        if (tab.view !== "block") present(m.id);
         setTab((x) => ({ ...x, view: "block", floor: null, open: undefined }));
         say(LINES.varketili);
       } else {
-        if (tab.view !== "film" || tab.film !== m.id) present(m.id);
         setTab((x) => ({ ...x, view: "film", film: m.id, floor: null, open: undefined }));
         setFilmKey((k) => k + 1);
         say(LINES.done);
       }
     },
-    [say, setHovered, present, tab.view, tab.film],
+    [say, setHovered],
   );
 
   const toProjects = useCallback(() => {
-    leaveTurn();
+    setWalkTo(null);
     setOffer(undefined);
     setPick(null);
     setHovered(null);
     setTab((x) => ({ ...x, view: "projects", floor: null, open: undefined }));
     say(LINES.showroom);
-  }, [say, setHovered, leaveTurn]);
+  }, [say, setHovered]);
 
   /** A floor (and maybe one of its apartments) from the chat: on the hologram, then its flat in the drawer. */
   const showFloor = (p: Pick) => {
@@ -222,7 +224,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
       return;
     }
     // The hologram powers on first; the tablet lifts the floor out once it is up.
-    present(varketili.id);
+    setWalkTo(varketili.id);
     opens.current += 1;
     setTab((x) => ({ ...x, view: "block", block: p.block, floor: null, open: { floor: p.floor, n: opens.current } }));
     if (p.unit) window.setTimeout(() => setPick(p), still.current ? 0 : 2200 + 1700);
@@ -395,7 +397,13 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const low = floorOut && lowered;
   // Where the open floor stands in the room.
   const [floorStage, setFloorStage] = useState<HTMLDivElement | null>(null);
-  const turnModel = turn ? MODELS.find((m) => m.id === turn.model) : undefined;
+  // While Mariam walks over to a model, or back to her place on her way to another one, the view
+  // stays on that model (keeping her in frame); it keeps her face in frame at her place or beside
+  // the model she walks to or stands by.
+  const walkingTo = walk.clip && !walk.clip.back ? walk.clip.model : null;
+  const holdAt = MODELS.find((m) => m.id === (walkingTo ?? (walk.clip?.back ? target : null)));
+  const spot = WALKS[walkingTo ?? (walk.clip ? "" : (walk.at ?? ""))]?.at;
+  const mariam = useMemo(() => ({ x: (spot?.x ?? MARIAM_X) / 100, y: (spot?.y ?? MARIAM_Y) / 100 }), [spot]);
 
   // A visit is booked right here: Mariam takes the number, nothing leaves the showroom.
   const callForm = () =>
@@ -542,11 +550,11 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
       )}
 
       {/* First person with the tablet: the wide showroom around it (Mariam and the models), in its
-          day, evening or night light by the site clock, and Mariam presenting a model when its
-          project opens (her clip over her place in the still, cross-faded in and out). */}
+          day, evening or night light by the site clock, and Mariam walking over to the model of the
+          open project and back (her clips over her place in the still). */}
       {scene === "tablet" && (
-        <AssistantRoom phase={phase} look={look} push={push} hold={turnModel && !turn?.leaving ? turnModel.at.x / 100 : null} low={low} intro={clipOut} onSway={sway}>
-          {turn && TURN_CLIPS[turn.model] && <TurnClip key={turn.n} name={TURN_CLIPS[turn.model]!} leaving={!!turn.leaving} onDone={presented} />}
+        <AssistantRoom phase={phase} look={look} push={push} hold={holdAt ? holdAt.at.x / 100 : null} low={low} mariam={mariam} beside={!!walk.at && walk.at === lookId && !walk.clip} intro={clipOut} onSway={sway}>
+          <MariamWalk walk={walk} onWalked={walked} onFail={cantWalk} onFaded={faded} />
         </AssistantRoom>
       )}
       {/* The intro in one take: the walk-in, Mariam's greeting and the hand-over; its last frame
@@ -636,46 +644,64 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 }
 
+type Walk = { at: string | null; clip: { model: string; back: boolean } | null; n: number; gone: string | null };
+
 /**
- * Mariam's clip in the room (TURN_CLIPS), over her place in the still (CLIP_FRAME): it fades in
- * once it plays and fades out over its last frames, which match the still, so the small
- * differences between the takes blend over the fade instead of cutting. Missing or stalled, it
- * simply fades away; so it does, mid-clip, once another project is picked (`leaving`). It is
- * taken off when the fade is over (or a little after the fade's length, should none run).
+ * Mariam in the room, over her place in the still (CLIP_FRAME, edges feathered into it): her walk
+ * clip while she walks (`to` from her place to a model, `back` from it), and the walk's last frame
+ * while she stands beside the model. The clips start on the frame under them (the still at her
+ * place, or the frame she stands in) and end on the next one, so each change is a cut nobody
+ * sees: no fades. The frame beside the model loads with the walk there, is laid under it once it
+ * plays, and stays under the walk back until that ends. `gone`: she was beside that model and fades back to her place (dusk fell,
+ * or a clip failed). A clip that cannot play (missing, blocked, stalled) ends the walks (`onFail`).
  */
-function TurnClip({ name, leaving, onDone }: { name: string; leaving: boolean; onDone: () => void }) {
-  const [shown, setShown] = useState(false);
-  const left = useRef(0);
-  const gone = useRef(false);
-  const start = useCallback(() => setShown(true), []);
-  const fade = useCallback(() => {
-    if (gone.current) return;
-    gone.current = true;
-    left.current = window.setTimeout(onDone, TURN_FADE_MS + 250);
-  }, [onDone]);
-  const leave = useCallback(() => {
-    setShown(false);
-    fade();
-  }, [fade]);
-  useEffect(() => {
-    if (leaving) fade();
-  }, [leaving, fade]);
-  useEffect(() => () => window.clearTimeout(left.current), []);
-  const faded = (e: React.TransitionEvent) => {
-    if (!gone.current || e.target !== e.currentTarget || e.propertyName !== "opacity") return;
-    window.clearTimeout(left.current);
-    onDone();
-  };
-  const at = { left: `${CLIP_FRAME.left}%`, top: `${CLIP_FRAME.top}%`, width: `${CLIP_FRAME.width}%`, height: `${CLIP_FRAME.height}%` };
+function MariamWalk({ walk, onWalked, onFail, onFaded }: { walk: Walk; onWalked: () => void; onFail: () => void; onFaded: () => void }) {
+  const { at, clip, gone } = walk;
+  // The walk (by its key) that has started playing.
+  const [playing, setPlaying] = useState(-1);
+  const started = useCallback(() => setPlaying(walk.n), [walk.n]);
+  const stayAt = at ?? (clip && !clip.back ? clip.model : null);
+  const stay = stayAt ? WALKS[stayAt] : undefined;
+  const fading = gone ? WALKS[gone] : undefined;
+  const box = { left: `${CLIP_FRAME.left}%`, top: `${CLIP_FRAME.top}%`, width: `${CLIP_FRAME.width}%`, height: `${CLIP_FRAME.height}%` };
+  const name = clip ? WALKS[clip.model]?.[clip.back ? "back" : "to"] : undefined;
   return (
-    <div className="room__turn" data-on={(shown && !leaving) || undefined} style={at} onTransitionEnd={faded}>
-      <Clip name={name} onStart={start} onEnd={leave} lead={TURN_FADE_MS} />
+    <>
+      {fading && !stay && <WalkGone key={`gone-${gone}`} src={`/assistant/${fading.to}-end.jpg`} style={box} onDone={onFaded} />}
+      {stay && (
+        <div className="room__walk" data-on={at || playing === walk.n || undefined} style={box}>
+          <img src={withBase(`/assistant/${stay.to}-end.jpg`)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+        </div>
+      )}
+      {name && (
+        <div key={walk.n} className="room__walk" data-on style={box}>
+          <Clip name={name} onStart={started} onEnd={onWalked} onFail={onFail} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Mariam's frame beside a model, fading out over her place in the still; taken off once faded. */
+function WalkGone({ src, style, onDone }: { src: string; style: React.CSSProperties; onDone: () => void }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setOn(false));
+    const id = window.setTimeout(onDone, WALK_FADE_MS + 250);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(id);
+    };
+  }, [onDone]);
+  return (
+    <div className="room__walk room__walk--fade" data-on={on || undefined} style={style}>
+      <img src={withBase(src)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
     </div>
   );
 }
 
 /**
- * A one-off clip (the intro, Mariam presenting a model). It never holds the visit on a still
+ * A one-off clip (the intro, Mariam walking to a model and back). It never holds the visit on a still
  * frame: missing, blocked, or stalled (no progress for STALL_MS while the page is in view) it ends
  * at once (`onFail`, or `onEnd` when there is none). A page opened in the background waits; the
  * clip resumes when the page is shown. `onStart` fires once it is playing; `lead` ends it that many

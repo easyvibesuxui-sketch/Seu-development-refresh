@@ -251,13 +251,25 @@ export const CLIP_FRAME = { left: 17.81, top: 10.82, width: 64.11, height: 85.32
 /** Mariam's place across room-wide-day.jpg (the middle of her head), in percent. */
 export const MARIAM_X = 37;
 
+/** The middle of Mariam's face down room-wide-day.jpg at her place, in percent. */
+export const MARIAM_Y = 35.8;
+
 /**
- * Mariam presenting a model from her rest pose and back to it, played in the room at CLIP_FRAME
- * when the project opens on the tablet (Kling, daylight only): Varketili 5 s, Vasilisko 10.6 s
- * (her arm out to the right case, held, and back). Green Yard has none (its takes detour through
- * Varketili): the view only turns to its model.
+ * Mariam walking over to a project's model when it opens on the tablet, and back to her place
+ * when the visitor goes back to the projects (Kling 2.5, daylight only), played in the room at
+ * CLIP_FRAME (`public/assistant/<name>.webm|mp4`, 1600 x 900). Vasilisko: across the room to the
+ * right case, 5 s each way (two takes). Varketili: a step to the centre case, 5 s; back is the same
+ * take reversed. Green Yard: she turns to the left case behind her, 2.6 s (the take's first half
+ * detoured to the centre case, so it opens on a short dissolve from her place); back reversed.
+ * `to` starts on her place in the still and ends beside the model, where she stays while the
+ * project is open (its last frame, `<to>-end.jpg`); `back` starts there and ends on the still.
+ * `at` is the middle of her face beside the model, in percent of room-wide-day.jpg.
  */
-export const TURN_CLIPS: Partial<Record<string, string>> = { varketili: "turn-varketili", vasilisko: "turn-vasilisko" };
+export const WALKS: Partial<Record<string, { to: string; back: string; at: { x: number; y: number } }>> = {
+  "green-yard": { to: "walk-green-yard", back: "back-green-yard", at: { x: 37.5, y: 35.5 } },
+  varketili: { to: "walk-varketili", back: "back-varketili", at: { x: 37.5, y: 35.8 } },
+  vasilisko: { to: "walk-vasilisko", back: "back-vasilisko", at: { x: 64.5, y: 39 } },
+};
 
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);

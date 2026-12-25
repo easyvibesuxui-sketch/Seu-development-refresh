@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { withBase } from "@/data/projects";
-import { CLIP_FRAME, MARIAM_X, ROOM_WIDE } from "@/data/assistant";
+import { CLIP_FRAME, ROOM_WIDE } from "@/data/assistant";
 
 /*
  * The showroom around the tablet, first person, as if standing in it: Mariam and the three scale
@@ -19,10 +19,13 @@ import { CLIP_FRAME, MARIAM_X, ROOM_WIDE } from "@/data/assistant";
  *   is pointed at or open on the tablet, and `push` dollies in on it as if on rails (0 none, 1 a
  *   picked project): the model glides to the middle and comes towards the visitor; letting go
  *   glides back. `hold` keeps the view there whatever the mouse, tilt or drag do (while Mariam
- *   presents that model): on a phone, whose view is narrow, it stops halfway between her and the
- *   model so both stay in view, and on a wider screen it turns only as far as keeps her in the
+ *   walks over to that model): on a phone, whose view is narrow, it stops halfway between her and
+ *   the model so both stay in view, and on a wider screen it turns only as far as keeps her in the
  *   left part of the view (HOLD_MARIAM), pushing in only as far as keeps her face and the model
- *   in view; once she is done it pushes in the rest of the way.
+ *   in view; once she is there it pushes in the rest of the way.
+ * - `mariam` is where her face is on the still (her place, or beside the model she walks to): the
+ *   view keeps it in frame. `beside`: she stands by the model faced; on a phone the view then rests
+ *   halfway between her and the model (as while she walks there), still free to drag or tilt.
  * - `low`: the tablet is lowered (a floor stands out in the room beside Mariam): the view frames
  *   her on the left, her face in view, with the room open to her right for the floor.
  * - `children` are laid over the still, moving with it (Mariam's clips, placed at CLIP_FRAME).
@@ -36,9 +39,8 @@ const BG_RATIO = ROOM_WIDE.ratio;
 const CLIP_RATIO = 1600 / 890;
 /** The intro's last frame inside the still (shares of its width and height). */
 const FRAME = { x: CLIP_FRAME.left / 100, y: CLIP_FRAME.top / 100, w: CLIP_FRAME.width / 100, h: CLIP_FRAME.height / 100 };
-/** Heights on the still (share of its height): the top of Mariam's head, the middle of her face and of the models. */
+/** Heights on the still (share of its height): the top of Mariam's head at her place, and the middle of the models. */
 const HEAD_Y = 0.255;
-const FACE_Y = 0.358;
 const MODELS_Y = 0.552;
 /** A model is framed by a point this far above its middle (the buildings rather than the plinth). */
 const MODEL_UP = 0.04;
@@ -129,7 +131,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** A place across and down the still (shares of its width and height). */
 export type Spot = { x: number; y: number };
-type Focus = { look: Spot | null; hold: number | null; push: number; low: boolean };
+type Focus = { look: Spot | null; hold: number | null; push: number; low: boolean; mariam: Spot; beside: boolean };
 /** Where the view is headed: the room's offset from its resting place (px) and how far it is pushed in. */
 type Aim = { x: number; y: number; z: number };
 
@@ -145,7 +147,7 @@ function framing(box: Box, vw: number, vh: number, f: Focus): Aim | null {
   // Her face never under the top bar's buttons (on a phone they span the width).
   const faceMin = box.phone ? bar + 30 : Math.max(bar - 24, vh * 0.08);
   const at = (fx: number, fy: number, z: number) => ({ x: box.left + z * fx * box.w, y: box.top + z * fy * box.h });
-  const mariam = MARIAM_X / 100;
+  const { x: mariam, y: FACE_Y } = f.mariam;
   let x: number;
   let y: number;
   let z: number;
@@ -160,7 +162,7 @@ function framing(box: Box, vw: number, vh: number, f: Focus): Aim | null {
   } else {
     const { x: fx, y: my } = f.look!;
     const fy = my - MODEL_UP;
-    const keep = f.hold !== null;
+    const keep = f.hold !== null || (box.phone && f.beside);
     // The model's buildings a little below the middle of the room's band above the tablet.
     const Y = bar + 0.62 * (T - bar);
     const full = 1 + ((box.phone ? PUSH.phone : PUSH.wide) - 1) * f.push;
@@ -198,6 +200,8 @@ export default function AssistantRoom({
   push = 0,
   hold = null,
   low = false,
+  mariam,
+  beside = false,
   intro,
   onSway,
   children,
@@ -211,6 +215,10 @@ export default function AssistantRoom({
   hold?: number | null;
   /** The tablet is lowered: a floor stands out in the room beside Mariam. */
   low?: boolean;
+  /** The middle of Mariam's face on the still (0..1 across and down): at her place or beside a model. */
+  mariam: Spot;
+  /** Mariam stands beside the model faced (`look`). */
+  beside?: boolean;
   /** True when the room takes over from the intro clip's last frame. */
   intro: boolean;
   /** Moves the tablet in the hands (px) as it trails the turn; 0, 0 at rest. */
@@ -219,7 +227,7 @@ export default function AssistantRoom({
 }) {
   const room = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Box | null>(null);
-  const focus = useRef<Focus>({ look, hold, push, low });
+  const focus = useRef<Focus>({ look, hold, push, low, mariam, beside });
   const wake = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -231,10 +239,11 @@ export default function AssistantRoom({
 
   const lookX = look?.x ?? null;
   const lookY = look?.y ?? null;
+  const { x: mariamX, y: mariamY } = mariam;
   useEffect(() => {
-    focus.current = { look: lookX === null || lookY === null ? null : { x: lookX, y: lookY }, hold, push, low };
+    focus.current = { look: lookX === null || lookY === null ? null : { x: lookX, y: lookY }, hold, push, low, mariam: { x: mariamX, y: mariamY }, beside };
     wake.current();
-  }, [lookX, lookY, hold, push, low]);
+  }, [lookX, lookY, hold, push, low, mariamX, mariamY, beside]);
 
   useEffect(() => {
     const el = room.current;
@@ -272,7 +281,7 @@ export default function AssistantRoom({
     // pointing, a finger drags it and the device's tilt turns it (a phone, a touch tablet). A
     // device with both switches to the one used last.
     let touch = box.phone || window.matchMedia("(pointer: coarse)").matches;
-    // Mariam presenting, or a floor out beside her: the view stays where it is put.
+    // Mariam walking over to a model, or a floor out beside her: the view stays where it is put.
     const locked = () => focus.current.hold !== null || focus.current.low;
 
     // The intro clip's last frame fills the viewport (cover): start with the still's matching
