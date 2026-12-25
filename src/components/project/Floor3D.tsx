@@ -482,7 +482,7 @@ export default function Floor3D({
           <div
             className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3 transition-opacity duration-300 sm:p-4 ${live ? "opacity-100" : "opacity-0"}`}
           >
-            <span className={`label flex items-center gap-2 rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md ${sun ? "max-lg:hidden" : ""}`}>
+            <span className={`floor3d__hint label flex items-center gap-2 rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md ${sun ? "max-lg:hidden" : ""}`}>
               <Icon name="reset" size={14} className="-scale-x-100" />
               {t("Drag to turn", "გაწიეთ და გადაატრიალეთ")}
             </span>
@@ -493,7 +493,7 @@ export default function Floor3D({
                 aria-pressed={top}
                 onClick={toggleTop}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink aria-pressed:bg-seu-paper aria-pressed:text-seu-ink"
+                className="label pointer-events-auto whitespace-nowrap rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink aria-pressed:bg-seu-paper aria-pressed:text-seu-ink"
               >
                 {t("Top view", "ზემოდან")}
               </button>
@@ -501,7 +501,7 @@ export default function Floor3D({
                 type="button"
                 onClick={reset}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="label pointer-events-auto rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink"
+                className="label pointer-events-auto whitespace-nowrap rounded-full bg-seu-ink/70 px-3 py-1.5 sm:py-2 text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-seu-ink"
               >
                 {t("Reset view", "საწყისი ხედი")}
               </button>

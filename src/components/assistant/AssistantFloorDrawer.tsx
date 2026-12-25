@@ -32,6 +32,7 @@ const roomIcon: Record<Unit["rooms"][number]["kind"], IconName> = {
 /**
  * The assistant's own floor drawer: the plan of the chosen floor, then an apartment's profile
  * with its PDF and a call request, all without leaving the showroom. Sold flats stay visible but closed.
+ * A narrow drawer over the room as it is (no dimming or blur), so Mariam stays in view beside it.
  */
 export default function AssistantFloorDrawer({
   pick,
@@ -91,8 +92,9 @@ export default function AssistantFloorDrawer({
       side="right"
       eyebrow={`SEU ${lang === "ka" ? "ვარკეთილი" : "Varketili"} · ${blockName}`}
       title={unit ? `${t(UI.apartment)} ${unit.number}` : `${t(UI.floor)} ${pick.floor}`}
-      bodyClassName="px-8 pb-10 sm:px-10"
-      className="sm:max-w-[640px]"
+      bodyClassName="px-6 pb-10 sm:px-7"
+      className="sm:max-w-[clamp(400px,32vw,480px)]"
+      scrim="clear"
     >
       {!unit ? (
         <>
@@ -190,7 +192,7 @@ export default function AssistantFloorDrawer({
             </span>
           </div>
           <div ref={stageRef} className={`relative mt-5 aspect-[4/3.3] scroll-mt-4 overflow-hidden rounded-[18px] bg-seu-paper ${view === "tour" ? "max-sm:aspect-[4/5]" : ""}`}>
-            <div className="vars-light absolute left-3 top-3 z-10 flex gap-2" role="tablist" aria-label={t(UI.layout)}>
+            <div className="vars-light absolute left-3 top-3 z-10 flex gap-1.5" role="tablist" aria-label={t(UI.layout)}>
               {(["3D", "2D", "plan", "tour"] as const).map((v) => (
                 <button
                   key={v}
@@ -199,7 +201,7 @@ export default function AssistantFloorDrawer({
                   aria-selected={view === v}
                   aria-label={v === "tour" ? t(UI.virtualTour) : undefined}
                   onClick={() => setView(v)}
-                  className={`chip ctl-sm rounded-full px-4 ${v === "tour" && view !== v ? "bg-white/80 backdrop-blur" : ""}`}
+                  className={`chip ctl-sm rounded-full px-3 ${v === "tour" && view !== v ? "bg-white/80 backdrop-blur" : ""}`}
                 >
                   {v === "tour" && <Icon name="walk" size={15} />}
                   {v === "plan" ? t(UI.planTab) : v === "tour" ? t(UI.tourTab) : v}
@@ -237,7 +239,7 @@ export default function AssistantFloorDrawer({
               <span className="h-2 w-2 rounded-full" style={{ background: fill[unit.status] }} /> {t(STATUS[unit.status])}
             </p>
           </div>
-          <dl className="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-4">
+          <dl className="mt-5 grid grid-cols-2 gap-5">
             {(
               [
                 ["area", UI.total, `${unit.totalArea} m²`],
@@ -284,7 +286,7 @@ export default function AssistantFloorDrawer({
           </div>
           {calling && !sent && (
             <form
-              className="mt-5 grid gap-4 rounded-[16px] border border-seu-line p-5 sm:grid-cols-2"
+              className="mt-5 grid gap-4 rounded-[16px] border border-seu-line p-5"
               onSubmit={(e) => {
                 e.preventDefault();
                 setSent(true);
@@ -301,7 +303,7 @@ export default function AssistantFloorDrawer({
                 </span>
                 <input name="phone" type="tel" required autoComplete="tel" className="field" />
               </label>
-              <button type="submit" className="btn btn-primary sm:col-span-2">
+              <button type="submit" className="btn btn-primary">
                 {t(UI.send)}
               </button>
             </form>

@@ -2862,7 +2862,7 @@ body:has(.presentation) .call-fab {
 
 /* ---------- A floor out in the room, beside Mariam, above the lowered tablet ---------- */
 /* The room is framed with Mariam on the left (AssistantRoom, LOW_MARIAM) and the floor stands to
-   her right; on a phone and an upright tablet it takes the band's width. Only lowered does it take
+   her right; on an upright tablet it takes the band's width. Only lowered does it take
    touches (while it rises or sinks the tablet under it keeps them). */
 .room-floor {
   position: absolute;
@@ -2885,12 +2885,20 @@ body:has(.presentation) .call-fab {
   }
 }
 
+/* On a phone the floor stands right of Mariam (framed on the left, LOW_MARIAM), never over her. */
 @media (max-width: 767px) {
   .room-floor {
-    left: 8px;
+    left: 34vw;
     right: 8px;
     top: 74px;
     bottom: calc(100svh - var(--dock-top-low) + 6px);
+  }
+  /* Its narrow band keeps Top view and Reset view on one line; the drag hint gives way. */
+  .room-floor .floor3d__hint {
+    display: none !important;
+  }
+  .room-floor .floor3d__hint ~ span {
+    margin-left: auto;
   }
 }
 

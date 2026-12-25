@@ -26,6 +26,7 @@ export default function Sheet({
   tone = "dark",
   className = "",
   bodyClassName = "",
+  scrim = "dim",
   children,
 }: {
   open: boolean;
@@ -38,6 +39,8 @@ export default function Sheet({
   tone?: "dark" | "light";
   className?: string;
   bodyClassName?: string;
+  /** What shows behind it: "dim" darkens and blurs the page, "clear" leaves it as it is (still closes on a click). */
+  scrim?: "dim" | "clear";
   children: ReactNode;
 }) {
   const id = useId();
@@ -128,7 +131,7 @@ export default function Sheet({
         tabIndex={-1}
         aria-label={t("Close", "დახურვა")}
         onClick={onClose}
-        className={`absolute inset-0 cursor-default bg-seu-ink/60 backdrop-blur-sm transition-opacity ${shown ? "duration-300 ease-out opacity-100" : "duration-200 ease-in opacity-0"}`}
+        className={`absolute inset-0 cursor-default ${scrim === "dim" ? "bg-seu-ink/60 backdrop-blur-sm" : "bg-transparent"} transition-opacity ${shown ? "duration-300 ease-out opacity-100" : "duration-200 ease-in opacity-0"}`}
       />
       <div
         ref={panelRef}
