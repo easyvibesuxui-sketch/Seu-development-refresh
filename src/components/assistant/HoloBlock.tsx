@@ -352,7 +352,7 @@ export default function HoloBlock({
   return (
     <div
       ref={rootRef}
-      className="holo absolute inset-0 select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
+      className="holo @container/holo absolute inset-0 select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
       tabIndex={0}
       role="group"
       aria-roledescription={t("hologram", "ჰოლოგრამა")}
@@ -404,14 +404,14 @@ export default function HoloBlock({
       </p>
       <div
         aria-hidden
-        className={`pointer-events-none absolute right-3 top-3 w-[min(220px,44%)] rounded-[16px] border border-[rgb(104_240_255/0.35)] bg-[#06121c]/75 p-3 text-white shadow-[0_0_30px_rgb(104_240_255/0.15)] transition-opacity duration-300 max-sm:hidden sm:right-5 sm:top-5 sm:p-4 ${shown && picked === null ? "opacity-100" : "opacity-0"}`}
+        className={`pointer-events-none absolute right-3 top-3 w-[min(220px,44%)] rounded-[16px] border border-[rgb(104_240_255/0.35)] bg-[#06121c]/75 p-3 text-white shadow-[0_0_30px_rgb(104_240_255/0.15)] transition-opacity duration-300 max-sm:hidden sm:right-5 sm:top-5 sm:p-4 @max-[420px]/holo:right-2 @max-[420px]/holo:top-1 @max-[420px]/holo:w-[50%] @max-[420px]/holo:p-3 ${shown && picked === null ? "opacity-100" : "opacity-0"}`}
       >
         {shown && (
           <>
             <p className="label text-[11px] uppercase tracking-[0.18em] text-[#8ff4ff]">
               {t("Block", "ბლოკი")} {block.slice(1)}
             </p>
-            <p className="title-m mt-1 text-[22px] leading-none sm:text-[26px]">
+            <p className="title-m mt-1 text-[22px] leading-none sm:text-[26px] @max-[420px]/holo:text-[20px]">
               {t("Floor", "სართული")} {shown}
             </p>
             <p className="mt-2 text-[12px] text-white/80 sm:text-[13px]">{lang === "ka" ? `${flats.length}-დან ${free} თავისუფალი` : `${free} of ${flats.length} available`}</p>
@@ -421,7 +421,7 @@ export default function HoloBlock({
       </div>
       <p
         aria-hidden
-        className={`label pointer-events-none absolute bottom-2 left-1/2 max-w-[calc(100%-16px)] -translate-x-1/2 truncate rounded-full bg-[#06121c]/80 px-3 py-1.5 text-[11px] text-[#bdf8ff] ring-1 ring-[rgb(104_240_255/0.3)] transition-opacity duration-300 sm:bottom-4 sm:left-4 sm:translate-x-0 sm:text-[12px] ${picked !== null ? "opacity-0" : ""}`}
+        className={`label pointer-events-none absolute bottom-2 left-1/2 max-w-[calc(100%-16px)] -translate-x-1/2 truncate rounded-full bg-[#06121c]/80 px-3 py-1.5 text-[11px] text-[#bdf8ff] ring-1 ring-[rgb(104_240_255/0.3)] transition-opacity duration-300 sm:bottom-4 sm:left-4 sm:translate-x-0 sm:text-[12px] ${picked !== null ? "opacity-0" : shown ? "sm:opacity-0" : ""}`}
       >
         <span className={shown ? "sm:hidden" : "hidden"}>
           <b className="font-semibold text-white">

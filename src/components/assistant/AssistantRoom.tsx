@@ -66,7 +66,7 @@ export function tabletTop(vw: number, vh: number, low = false) {
     const top = 78 + Math.min(240, Math.max(64, Math.min(vh * 0.24, vh - 580)));
     return low ? Math.max(top, vh * 0.5) : top;
   }
-  const w = Math.min(Math.max(vw * 0.5, 660), vw - 64, 920, (vh - 250) * 1.6);
+  const w = Math.min(Math.max(vw * 0.4, 600), vw - 64, 760, Math.max(520, (vh - 340) * 1.6));
   return vh - 20 - (w / 1.6) * (low ? TABLET_LOW : 1);
 }
 

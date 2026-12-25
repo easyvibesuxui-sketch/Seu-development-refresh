@@ -143,12 +143,12 @@ export default function AssistantTablet({
         <span aria-hidden className="tablet__camera" />
         <div
           ref={screenRef}
-          className="tablet__screen grid grid-rows-[minmax(0,1fr)_minmax(0,46%)] md:grid-cols-[minmax(0,1fr)_clamp(250px,36%,340px)] md:grid-rows-1"
+          className="tablet__screen grid grid-rows-[minmax(0,1fr)_minmax(0,46%)] md:grid-cols-[minmax(0,1fr)_clamp(228px,36%,340px)] md:grid-rows-1"
           data-cursor="native"
           role="region"
           aria-label={lang === "ka" ? "პლანშეტი" : "Tablet"}
         >
-          <div className="tablet__main grid min-h-0 grid-rows-[auto_minmax(0,1fr)_auto]">
+          <div className="tablet__main @container/main grid min-h-0 grid-rows-[auto_minmax(0,1fr)_auto]">
             {/* Top of the screen: where we are, a step back, and on a block its blocks and floors. */}
             <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-3 sm:px-5 sm:pt-4">
               <div className="flex min-w-0 items-center gap-2">
@@ -188,7 +188,7 @@ export default function AssistantTablet({
                     </div>
                   )}
                   <label className="glass glass-dark flex h-10 items-center gap-2 rounded-full pl-4 pr-2 text-[12px] text-white/80">
-                    <span className="max-sm:sr-only">{t(UI.pickFloor)}</span>
+                    <span className="max-sm:sr-only @max-[400px]/main:sr-only">{t(UI.pickFloor)}</span>
                     <select
                       value={floor ?? ""}
                       onChange={(e) => (e.target.value ? onFloor(Number(e.target.value)) : onFloor(null))}
@@ -211,7 +211,7 @@ export default function AssistantTablet({
             <div className="tablet__view relative min-h-0">
               {/* The projects, as the models stand in the showroom. */}
               {view === "projects" && (
-                <ul className="assistant-fade-in grid h-full grid-cols-3 content-center gap-2 p-2 sm:gap-4 sm:p-4" aria-label={t(UI.projects)}>
+                <ul className="assistant-fade-in grid h-full grid-cols-3 content-center gap-2 p-2 sm:gap-2.5 sm:p-3 xl:gap-4 xl:p-4" aria-label={t(UI.projects)}>
                   {MODELS.map((m) => {
                     const status = projects.find((p) => p.id === m.project)?.status;
                     return (
@@ -223,15 +223,15 @@ export default function AssistantTablet({
                           onPointerLeave={() => onLook?.(null)}
                           onFocus={() => onLook?.(m.id)}
                           onBlur={() => onLook?.(null)}
-                          className="group block w-full overflow-hidden rounded-[16px] bg-white/5 text-left ring-1 ring-white/15 transition hover:bg-white/10 hover:ring-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                          className="group @container block w-full overflow-hidden rounded-[16px] bg-white/5 text-left ring-1 ring-white/15 transition hover:bg-white/10 hover:ring-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                         >
                           <span className="block overflow-hidden">
                             <img src={withBase(m.card)} alt="" className="aspect-[4/3] w-full object-cover transition duration-500 group-hover:scale-[1.04] motion-reduce:transition-none" />
                           </span>
-                          <span className="block px-2 py-2 sm:px-3 sm:py-3">
-                            <span className="title-m block text-[13px] leading-tight sm:text-[17px]">{t(m.name)}</span>
+                          <span className="block px-[clamp(6px,7cqi,12px)] py-[clamp(8px,8cqi,12px)]">
+                            <span className="title-m block text-[clamp(13px,13cqi,17px)] leading-tight">{t(m.name)}</span>
                             {status && (
-                              <span className="mt-1 flex items-center gap-1.5 text-[11px] text-white/80 sm:text-[12px]">
+                              <span className="mt-1 flex items-center gap-1.5 text-[clamp(11px,10.5cqi,12px)] text-white/80">
                                 <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${status === "finished" ? "bg-seu-go" : "bg-[#f2a65a]"}`} />
                                 {statusIn(status, lang)}
                               </span>

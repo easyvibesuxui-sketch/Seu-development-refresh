@@ -2678,7 +2678,7 @@ body:has(.presentation) .call-fab {
 /* The tablet is where the visit runs, with Mariam's conversation on it, held low so the room
    (Mariam and the models) stays in view above and beside it. On phones it fills the screen below
    a band of the room (the conversation under the picture); from tablets up it is a landscape
-   screen at the bottom, about half the width (the conversation beside the picture). While a
+   screen at the bottom, about 40% of the width (the conversation beside the picture). While a
    floor stands out in the room (data-low) it is lowered: shorter from the top, its foot and the
    hands where they were (on a phone the room's band above it grows to half the screen).
    AssistantRoom's tabletTop() mirrors these sizes. */
@@ -2703,7 +2703,8 @@ body:has(.presentation) .call-fab {
 
 @media (min-width: 768px) {
   .showroom {
-    --tablet-w: min(max(50vw, 660px), calc(100vw - 64px), 920px, calc((100svh - 250px) * 1.6));
+    /* Held low and modest (owner, AIL-2 2026-12-25): the room and Mariam stay in view above it. */
+    --tablet-w: min(max(40vw, 600px), calc(100vw - 64px), 760px, max(520px, calc((100svh - 340px) * 1.6)));
     --tablet-h: calc(var(--tablet-w) / 1.6);
   }
   .showroom[data-low] {
