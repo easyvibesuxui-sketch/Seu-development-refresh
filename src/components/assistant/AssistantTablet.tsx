@@ -143,7 +143,7 @@ export default function AssistantTablet({
         <span aria-hidden className="tablet__camera" />
         <div
           ref={screenRef}
-          className="tablet__screen grid grid-rows-[minmax(0,1fr)_minmax(0,46%)] md:grid-cols-[minmax(0,1fr)_clamp(285px,34%,360px)] md:grid-rows-1"
+          className="tablet__screen grid grid-rows-[minmax(0,1fr)_minmax(0,46%)] md:grid-cols-[minmax(0,1fr)_clamp(250px,36%,340px)] md:grid-rows-1"
           data-cursor="native"
           role="region"
           aria-label={lang === "ka" ? "პლანშეტი" : "Tablet"}

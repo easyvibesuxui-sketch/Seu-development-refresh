@@ -61,10 +61,10 @@ export const TABLET_LOW = 0.6;
 /** The tablet's top edge, mirroring `.showroom` and `.tablet-dock` in globals.css; `low` while a floor is out. */
 export function tabletTop(vw: number, vh: number, low = false) {
   if (vw < 768) {
-    const top = 78 + Math.min(130, Math.max(64, vh * 0.14));
+    const top = 78 + Math.min(240, Math.max(64, Math.min(vh * 0.24, vh - 580)));
     return low ? Math.max(top, vh * 0.5) : top;
   }
-  const w = Math.min(Math.max(vw * 0.62, 760), vw - 64, 1080, (vh - 200) * 1.6);
+  const w = Math.min(Math.max(vw * 0.5, 660), vw - 64, 920, (vh - 250) * 1.6);
   return vh - 20 - (w / 1.6) * (low ? TABLET_LOW : 1);
 }
 
