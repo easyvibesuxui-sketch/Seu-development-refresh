@@ -2801,6 +2801,32 @@ body:has(.presentation) .call-fab {
   }
 }
 
+/* The goodbye (handing back the tablet) is graded as the intro ends: from its first frame. */
+.sun-img.bye-grade {
+  filter: brightness(calc(1.03 - 0.51 * var(--sun-dark, 0))) saturate(calc(1 + 0.2 * var(--sun-warm, 0) + 0.35 * var(--sun-dark, 0))) sepia(calc(0.2 * var(--sun-warm, 0) + 0.3 * var(--sun-dark, 0)));
+}
+
+.sun-tint.bye-grade {
+  background: none;
+}
+
+/* It comes in over the room as the live tablet fades from the hands. */
+.bye-in {
+  animation: bye-in 0.4s ease both;
+}
+
+@keyframes bye-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.tablet-dock[data-bye] {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+
 /* The clip's own tablet is gone before the live one has risen far: 0.25 s of the hand-off. */
 .clip-out {
   animation: clip-out 0.25s cubic-bezier(0.4, 0, 0.2, 1) both;
@@ -3123,7 +3149,8 @@ body:has(.presentation) .call-fab {
 @media (prefers-reduced-motion: reduce) {
   .tablet[data-state],
   .intro-grade,
-  .clip-out {
+  .clip-out,
+  .bye-in {
     animation: none;
   }
   .room {

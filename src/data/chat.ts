@@ -15,7 +15,7 @@ import { VIEW, type Lang, type Line } from "./assistant";
  */
 
 export type ChatAct =
-  | { type: "scene"; to: "projects" | "varketili" | "buy" | "visit" | "green-yard" | "vasilisko" }
+  | { type: "scene"; to: "projects" | "varketili" | "buy" | "visit" | "green-yard" | "vasilisko" | "bye" }
   | { type: "floor"; block: string; floor: number }
   | { type: "unit"; id: string };
 
@@ -34,6 +34,9 @@ export type ChatReply = {
 };
 
 export type ChatContext = { lang: Lang; offer?: ChatAct };
+
+/** Mariam's goodbye: her answer to a farewell in the chat, and her words as the tablet is handed back. */
+export const BYE: Line = { ka: "ნახვამდის! მოხარული ვიქნები, თუ ოფისში გვესტუმრებით.", en: "Goodbye! I'd be glad to see you at our office." };
 
 export interface ChatEngine {
   reply(question: string, context: ChatContext): ChatReply | Promise<ChatReply>;
@@ -461,7 +464,7 @@ const TOPICS: Topic[] = [
   {
     id: "bye",
     stems: ["ნახვამდის", "კარგად", "bye", "goodbye", "see you"],
-    reply: { suggest: ["visit"], text: { ka: "ნახვამდის! მოხარული ვიქნები, თუ ოფისში გვესტუმრებით.", en: "Goodbye! I'd be glad to see you at our office." } },
+    reply: { text: BYE, act: { type: "scene", to: "bye" } },
   },
 ];
 

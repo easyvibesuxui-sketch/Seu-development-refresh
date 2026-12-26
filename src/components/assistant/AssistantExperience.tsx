@@ -7,8 +7,31 @@ import { withBase } from "@/data/projects";
 import { unitById, unitsOn } from "@/data/inventory";
 import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
-import { ASSISTANT_NAME, CLIP_FRAME, freeLine, INTRO_CLIP, lineId, MARIAM_X, MARIAM_Y, textVoiceId, LINES, MODELS, REPLIES, UI, VIEW, WALKS, type Lang, type Line, type Model, type Reply } from "@/data/assistant";
-import { CANT_ANSWER, questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
+import {
+  ASSISTANT_NAME,
+  CLIP_FRAME,
+  freeLine,
+  GOODBYE_CLIP,
+  INTRO_CLIP,
+  lineId,
+  MARIAM_MOVES,
+  MARIAM_TALK,
+  MARIAM_X,
+  MARIAM_Y,
+  textVoiceId,
+  LINES,
+  MODELS,
+  REPLIES,
+  UI,
+  VIEW,
+  WALKS,
+  type Lang,
+  type Line,
+  type MariamMove,
+  type Model,
+  type Reply,
+} from "@/data/assistant";
+import { BYE, CANT_ANSWER, questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
 import { useSunLight } from "@/lib/sunClock";
 import LogoMark from "@/components/brand/LogoMark";
@@ -18,7 +41,8 @@ import AssistantRoom, { introCropX } from "./AssistantRoom";
 import { HOLO_HANDOFF } from "@/components/project/Floor3D";
 import AssistantTablet, { type TabletView } from "./AssistantTablet";
 
-type Scene = "door" | "intro" | "tablet";
+/** `bye`: the tablet handed back, Mariam takes it and says goodbye (GOODBYE_CLIP). */
+type Scene = "door" | "intro" | "tablet" | "bye";
 /** What the tablet shows: the projects, a block's hologram and its open floor, or a finished project's film. */
 type Tab = { view: TabletView; block: string; floor: number | null; film: string | null; open?: { floor: number; n: number } };
 type Message = { from: "mariam" | "you"; text?: Line; units?: string[]; suggest?: SuggestionId[] };
@@ -202,6 +226,24 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   }, []);
   const faded = useCallback(() => setWalk((w) => ({ ...w, gone: null })), []);
 
+  /*
+   * Mariam moving where she stands (MARIAM_TALK, MARIAM_MOVES): at her place or beside Varketili's
+   * model, by day like her walks, not while she walks. She talks while her voice plays; a gesture
+   * (the projects asked for, a visit, a block picked) plays once and goes before the talk.
+   */
+  const stand = canWalk && !walk.clip && !walk.gone ? (walk.at ?? "rest") : null;
+  const standAt = useRef(stand);
+  useEffect(() => {
+    standAt.current = stand;
+  }, [stand]);
+  const [move, setMove] = useState<{ clip: string; at: string; n: number } | null>(null);
+  const moves = useRef(0);
+  const gesture = useCallback((kind: MariamMove) => {
+    const m = MARIAM_MOVES[kind];
+    if (standAt.current === m.at) setMove({ clip: m.clip, at: m.at, n: ++moves.current });
+  }, []);
+  const moved = useCallback(() => setMove(null), []);
+
   /** A project from its card or the chat: Varketili's block as a hologram, a finished one's film. */
   const goToModel = useCallback(
     (m: Model) => {
@@ -226,7 +268,8 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     setHovered(null);
     setTab((x) => ({ ...x, view: "projects", floor: null, open: undefined }));
     say(LINES.showroom);
-  }, [say, setHovered]);
+    gesture("present");
+  }, [say, setHovered, gesture]);
 
   /*
    * Choosing a floor: a second after the visitor points at one on the hologram, Mariam says how
@@ -278,6 +321,23 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     if (p.unit) window.setTimeout(() => setPick(p), still.current ? 0 : 2200 + 1700);
   };
 
+  /*
+   * Handing back the tablet (its button on the projects, or a farewell in the chat): the tablet
+   * fades from the hands as the goodbye clip comes in over the room (it starts on the intro's last
+   * frame), Mariam says goodbye, takes it and waves; its last frame stays with the door's "Come in",
+   * which starts a new visit. Reduced motion, or a clip that cannot play: that last frame at once.
+   */
+  const [byeOver, setByeOver] = useState(false);
+  const goodbye = (aloud: boolean) => {
+    if (scene !== "tablet") return;
+    setPick(null);
+    setMove(null);
+    if (aloud) say(BYE);
+    else speak(BYE);
+    setByeOver(still.current);
+    setScene("bye");
+  };
+  const byeEnd = useCallback(() => setByeOver(true), []);
   // One entry point for replies, cards and chat answers (and, later, an AI's tool calls).
   const perform = (a: ChatAct) => {
     if (a.type === "floor") return showFloor({ block: a.block, floor: a.floor });
@@ -289,7 +349,10 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     else if (a.to === "buy") {
       say(LINES.buy);
       afterSpeech(() => goToModel(varketili), still.current ? 0 : 2200);
-    } else if (a.to === "visit") say(LINES.visit);
+    } else if (a.to === "visit") {
+      say(LINES.visit);
+      gesture("visit");
+    } else if (a.to === "bye") goodbye(false);
     else goToModel(MODELS.find((m) => m.id === a.to) ?? varketili);
   };
   const act = (reply: Reply["id"]) => {
@@ -302,6 +365,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const answer = (r: ChatReply) => {
     setOffer(r.offer);
     if (r.text && !r.act) say(r.text, !!r.form);
+    if (r.form) gesture("visit");
     else if (r.text) setMessages((m) => [...m, { from: "mariam", text: r.text }]);
     if (r.units?.length || r.suggest?.length) setMessages((m) => [...m, { from: "mariam", units: r.units, suggest: r.suggest }]);
     if (r.act) perform(r.act);
@@ -388,6 +452,20 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
     else setScene("intro");
   };
 
+  /** A new visit after the goodbye: everything as it was at the door. */
+  const again = () => {
+    setByeOver(false);
+    setHandoff(false);
+    setOffer(undefined);
+    setHovered(null);
+    setWalkTo(null);
+    setWalk((w) => ({ at: null, clip: null, n: w.n + 1, gone: null }));
+    setTab({ view: "projects", block: "v7", floor: null, film: null });
+    setCallSent(false);
+    setWithForm(false);
+    enter();
+  };
+
   // On the tablet, Escape steps back: from a floor to the block, from a block or a film to the projects.
   const pickOpen = pick !== null;
   useEffect(() => {
@@ -405,7 +483,15 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const skipIntro = useCallback(() => takeTablet(false), [takeTablet]);
   // On a phone the intro's crop follows Mariam (AssistantRoom's introCropX); wider screens show it whole enough.
   const introCrop = useCallback((time: number) => (window.innerWidth < 768 ? introCropX(time, window.innerWidth, window.innerHeight) : null), []);
-  const onTabBlock = useCallback((block: string) => setTab((x) => ({ ...x, block, floor: null, open: undefined })), []);
+  // The goodbye on a phone keeps the crop the intro ended on (Mariam in the middle of the band).
+  const byeCrop = useCallback(() => (window.innerWidth < 768 ? introCropX(Infinity, window.innerWidth, window.innerHeight) : null), []);
+  const onTabBlock = useCallback(
+    (block: string) => {
+      setTab((x) => ({ ...x, block, floor: null, open: undefined }));
+      gesture("point");
+    },
+    [gesture],
+  );
   const onTabFloor = (floor: number | null) => {
     setTab((x) => ({ ...x, floor, open: undefined }));
     if (floor !== null) floorOpened(tab.block, floor);
@@ -597,9 +683,10 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
       {/* First person with the tablet: the wide showroom around it (Mariam and the models), in its
           day, evening or night light by the site clock, and Mariam walking over to the model of the
           open project and back (her clips over her place in the still). */}
-      {scene === "tablet" && (
+      {(scene === "tablet" || (scene === "bye" && !byeOver)) && (
         <AssistantRoom phase={phase} look={look} push={push} hold={holdAt ? holdAt.at.x / 100 : null} low={low} mariam={mariam} beside={!!walk.at && walk.at === lookId && !walk.clip} intro={clipOut} onSway={sway}>
           <MariamWalk walk={walk} onWalked={walked} onFail={cantWalk} onFaded={faded} />
+          <MariamMoves at={stand} move={move} talk={speaking} onMoved={moved} />
         </AssistantRoom>
       )}
       {/* The intro in one take: the walk-in, Mariam's greeting and the hand-over; its last frame
@@ -620,8 +707,19 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
           {scene !== "door" && <span className="sun-tint intro-grade" aria-hidden />}
         </div>
       )}
-      {scene === "tablet" && (
-        <div ref={dock} data-handoff={handoff || undefined} className="tablet-dock absolute inset-x-0 flex justify-center md:inset-0 md:items-end md:px-4 md:pb-5">
+      {/* Handing back the tablet: the goodbye clip comes in over the room as the live tablet fades
+          from the hands (the clip starts on the intro's last frame, the tablet held out), graded
+          like the intro by the site clock; its last frame stays under the door's "Come in". */}
+      {scene === "bye" && (
+        <div className="bye-in absolute inset-0">
+          <img src={withBase(`/assistant/${GOODBYE_CLIP}-last.jpg`)} alt="" className="sun-img bye-grade absolute inset-0 h-full w-full object-cover max-md:object-[42%_50%]" />
+          {!reduced && <Clip name={GOODBYE_CLIP} onEnd={byeEnd} crop={byeCrop} className="sun-img bye-grade max-md:object-[42%_50%]" />}
+          <span className="sun-tint bye-grade" aria-hidden />
+          {byeOver && <div className="absolute inset-0 bg-gradient-to-t from-seu-ink/80 via-seu-ink/10 to-seu-ink/40" />}
+        </div>
+      )}
+      {(scene === "tablet" || (scene === "bye" && !byeOver)) && (
+        <div ref={dock} data-handoff={handoff || undefined} data-bye={scene === "bye" || undefined} inert={scene === "bye"} className="tablet-dock absolute inset-x-0 flex justify-center md:inset-0 md:items-end md:px-4 md:pb-5">
           <AssistantTablet
             lang={lang}
             view={tab.view}
@@ -639,12 +737,13 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
             onUnit={onTabUnit}
             onReplay={onReplay}
             onLook={setHovered}
+            onReturn={() => goodbye(true)}
             stage={floorStage}
           />
         </div>
       )}
       {/* An open floor, out in the room beside Mariam, above the lowered tablet. */}
-      {scene === "tablet" && <div ref={setFloorStage} className="room-floor" />}
+      {(scene === "tablet" || (scene === "bye" && !byeOver)) && <div ref={setFloorStage} className="room-floor" />}
 
       {/* Top bar: back to the gate, logo, voice, language. */}
       <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 p-4 md:p-8">
@@ -669,11 +768,11 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         </div>
       </header>
 
-      {/* Door: one call to action. */}
-      {scene === "door" && (
+      {/* Door: one call to action (after the goodbye too, for a new visit). */}
+      {(scene === "door" || (scene === "bye" && byeOver)) && (
         <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center p-8 pb-14 text-center">
           <p className="eyebrow text-white">SEU Development · {t(ASSISTANT_NAME)}</p>
-          <button type="button" onClick={enter} className="btn btn-primary btn-lg mt-6" autoFocus>
+          <button type="button" onClick={scene === "door" ? enter : again} className="btn btn-primary btn-lg mt-6" autoFocus>
             {t(UI.enter)} <Icon name="arrow" size={18} />
           </button>
         </div>
@@ -725,6 +824,80 @@ function MariamWalk({ walk, onWalked, onFail, onFaded }: { walk: Walk; onWalked:
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Mariam moving where she stands (`at`: her place, `rest`, or beside a model; null while she
+ * walks, by dusk or night, or with reduced motion): a gesture (`move`) once, or else her talk loop
+ * while `talk` (her voice is playing). Each take starts and ends on the frame under it. When her
+ * voice stops, the loop plays out if it is nearly over, otherwise it fades back into that frame.
+ */
+function MariamMoves({ at, move, talk, onMoved }: { at: string | null; move: { clip: string; at: string; n: number } | null; talk: boolean; onMoved: () => void }) {
+  const talkClip = at ? MARIAM_TALK[at] : undefined;
+  // The talk loop on stage (it stays to play out or fade after her voice stops).
+  const [talking, setTalking] = useState<string | null>(null);
+  const gest = move && move.at === at ? move : null;
+  if (talk && talkClip && !gest && talking !== talkClip) setTalking(talkClip);
+  if (talking && (gest || !at || talking !== talkClip)) setTalking(null);
+  const box = { left: `${CLIP_FRAME.left}%`, top: `${CLIP_FRAME.top}%`, width: `${CLIP_FRAME.width}%`, height: `${CLIP_FRAME.height}%` };
+  const done = useCallback(() => setTalking(null), []);
+  if (gest) return <Moment key={`move-${gest.n}`} name={gest.clip} on loop={false} style={box} onEnd={onMoved} />;
+  if (talking) return <Moment key={`talk-${talking}`} name={talking} on={talk} loop style={box} onEnd={done} />;
+  return null;
+}
+
+/** How near its end a talk loop plays out rather than fade when her voice stops (s). */
+const TALK_TAIL_S = 1.2;
+
+/**
+ * One take of Mariam over the frame under it: shown once it plays (it starts on that frame), off
+ * at its end (a cut nobody sees). `loop`: it repeats while `on`; `on` turned off, it plays out its
+ * last TALK_TAIL_S or fades back into that frame (WALK_FADE_MS). A take that cannot play, or does not start within STALL_MS, just ends.
+ */
+function Moment({ name, on, loop, style, onEnd }: { name: string; on: boolean; loop: boolean; style: React.CSSProperties; onEnd: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const end = useRef(onEnd);
+  const playing = useRef(false);
+  useEffect(() => {
+    end.current = onEnd;
+  }, [onEnd]);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.play().catch(() => end.current());
+    const id = window.setTimeout(() => !playing.current && end.current(), STALL_MS);
+    return () => window.clearTimeout(id);
+  }, []);
+  useEffect(() => {
+    const v = ref.current;
+    const w = wrap.current;
+    if (!v || !w) return;
+    v.loop = loop && on;
+    if (on || !loop) {
+      w.style.transition = "";
+      if (playing.current) w.setAttribute("data-on", "");
+      return;
+    }
+    if (!playing.current) return end.current();
+    if (v.duration - v.currentTime <= TALK_TAIL_S) return;
+    w.style.transition = `opacity ${WALK_FADE_MS}ms ease`;
+    w.removeAttribute("data-on");
+    const id = window.setTimeout(() => end.current(), WALK_FADE_MS);
+    return () => window.clearTimeout(id);
+  }, [on, loop]);
+  const shown = () => {
+    playing.current = true;
+    wrap.current?.setAttribute("data-on", "");
+  };
+  return (
+    <div ref={wrap} className="room__walk" style={style}>
+      <video ref={ref} muted playsInline preload="auto" onPlaying={shown} onEnded={() => end.current()} onError={() => end.current()} aria-hidden className="absolute inset-0 h-full w-full object-cover">
+        <source src={withBase(`/assistant/${name}.webm`)} type="video/webm" />
+        <source src={withBase(`/assistant/${name}.mp4`)} type="video/mp4" onError={() => end.current()} />
+      </video>
+    </div>
   );
 }
 

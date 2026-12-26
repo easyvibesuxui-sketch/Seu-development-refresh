@@ -288,6 +288,29 @@ export const WALKS: Partial<Record<string, { to: string; back: string; at: { x: 
   vasilisko: { to: "walk-vasilisko", back: "back-vasilisko", at: { x: 64.5, y: 39 } },
 };
 
+/**
+ * Mariam moving where she stands (Kling 2.5, daylight only, 5 s, played at CLIP_FRAME like her
+ * walks): each take starts and ends on the frame under it, her place in the still (`rest`) or the
+ * frame beside Varketili's model (`varketili`), so it comes and goes unseen.
+ * - `MARIAM_TALK`: she talks while her voice plays (looped while she speaks).
+ * - `MARIAM_MOVES`: one-off gestures: she presents the three models (the projects asked for),
+ *   nods at a visit asked for, and points at Varketili's model when a block is picked.
+ */
+export const MARIAM_TALK: Partial<Record<string, string>> = { rest: "talk-rest", varketili: "talk-varketili" };
+export const MARIAM_MOVES = {
+  present: { clip: "present", at: "rest" },
+  visit: { clip: "visit", at: "rest" },
+  point: { clip: "point-varketili", at: "varketili" },
+} as const;
+export type MariamMove = keyof typeof MARIAM_MOVES;
+
+/**
+ * Handing back the tablet (Kling 2.5, full screen like the intro, graded by the site clock): it
+ * starts on the intro's last frame (the visitor's hands holding the tablet out), Mariam takes it,
+ * holds it to her and waves goodbye; it ends on that frame (`goodbye-last.jpg`).
+ */
+export const GOODBYE_CLIP = "goodbye";
+
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);
 

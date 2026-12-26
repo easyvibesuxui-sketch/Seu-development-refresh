@@ -54,6 +54,7 @@ export default function AssistantTablet({
   onLook,
   stage,
   onPointFloor,
+  onReturn,
 }: {
   lang: Lang;
   view: TabletView;
@@ -80,6 +81,8 @@ export default function AssistantTablet({
   stage: HTMLElement | null;
   /** A floor pointed at on the hologram, or null: Mariam tells how many of its flats are free. */
   onPointFloor?: (floor: number | null) => void;
+  /** The visitor hands the tablet back to Mariam (the visit ends with her goodbye). */
+  onReturn?: () => void;
 }) {
   const t = (l: { ka: string; en: string }) => l[lang];
   const screenRef = useRef<HTMLDivElement>(null);
@@ -179,6 +182,11 @@ export default function AssistantTablet({
                   </span>
                 </p>
               </div>
+              {view === "projects" && onReturn && (
+                <button type="button" onClick={onReturn} className="btn btn-glass btn-sm shrink-0 [--ctl-h:40px]">
+                  {t(UI.returnTablet)}
+                </button>
+              )}
               {onBlockView && (
                 <div className="flex items-center gap-2">
                   {floor === null && (
