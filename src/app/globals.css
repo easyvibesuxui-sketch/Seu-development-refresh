@@ -2854,12 +2854,6 @@ body:has(.presentation) .call-fab {
   }
 }
 
-/* Out in the air the building itself is where a floor is chosen; the lowered tablet's view is too
-   short for the hologram, whose hint would run over the floor numbers, so it gives way. */
-.showroom[data-air] .tablet__view {
-  visibility: hidden;
-}
-
 /* Lowered, the quick replies keep to one line (scrolled sideways) so the conversation keeps its room. */
 .showroom[data-low] .tablet__replies {
   flex-wrap: nowrap !important;
@@ -2905,52 +2899,6 @@ body:has(.presentation) .call-fab {
   }
   .room-floor .floor3d__hint ~ span {
     margin-left: auto;
-  }
-}
-
-/* ---------- Out in the air beside the Varketili blocks (AirView) ---------- */
-/* The flight out comes in over the room; back in, the room shows again as it fades. The floors
-   on the building are hit areas: a floor under the pointer (or the one open) is lit faintly. */
-.air {
-  animation: air-in 0.35s ease both;
-  transition: opacity 0.45s ease;
-}
-.air[data-stage="gone"] {
-  opacity: 0;
-}
-@keyframes air-in {
-  from {
-    opacity: 0;
-  }
-}
-.air__floors polygon {
-  fill: rgb(255 255 255 / 0);
-  stroke: rgb(255 255 255 / 0);
-  stroke-width: 0.12;
-  cursor: pointer;
-  transition:
-    fill 0.18s ease,
-    stroke 0.18s ease;
-}
-.air__floors polygon[data-lit] {
-  fill: rgb(255 255 255 / 0.32);
-  stroke: rgb(255 255 255 / 0.85);
-}
-/* Up in the air the open floor stands over the middle of the building, clear of the lowered tablet. */
-.showroom[data-air] .room-floor {
-  left: 14vw;
-  right: 14vw;
-}
-@media (max-width: 767px) {
-  .showroom[data-air] .room-floor {
-    left: 8px;
-    right: 8px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .air {
-    animation: none;
-    transition: none;
   }
 }
 

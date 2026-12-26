@@ -138,6 +138,16 @@ answer that names a floor brings up the block's hologram (and lifts that floor o
   emitter of rings), turning slowly. Pointing at a floor lights it and names it with its free
   flats; a click lifts it out of the stack and opens it. Drag turns the stack (and tips it with a
   mouse). Keyboard: up/down pick a floor, Enter opens it, left/right turn it.
+  Owner decision (AIL-328): everything happens at the models in the room (the flight out of the
+  window was taken out again). A second after a floor is pointed at (`POINT_MS`), Mariam says
+  aloud how many of its flats are free (`freeLine()`, Georgian in words, 52 Eka recordings as
+  `t-<hash>.mp3`); once a floor opens she says it in the chat a second after the click, or, if
+  she has just told it, how to open a flat. The open floor rises out of the tablet into the room
+  in 3D, to be turned and its flats picked.
+- **Mariam walks with the visitor** (`WALKS`, AIL-327/328). A project opened, she walks over to
+  its model and stays there, also while the projects list is open again; another project opened,
+  she turns and walks on to it (back through her place, then on: there are no model-to-model
+  takes yet). Daylight only.
 - **Open floor.** The tablet shows `Floor3D` for that floor as a flat top view only (AIL-190),
   flats open the apartment in the drawer as before. A floor switcher and "Building" step back;
   Escape steps back one level (drawer → floor → building → projects).

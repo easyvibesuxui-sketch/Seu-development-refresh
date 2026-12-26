@@ -222,6 +222,23 @@ export const LINES = {
   },
 } satisfies Record<string, Line>;
 
+const KA_FLOOR = ["", "პირველ", "მეორე", "მესამე", "მეოთხე", "მეხუთე", "მეექვსე", "მეშვიდე", "მერვე", "მეცხრე", "მეათე", "მეთერთმეტე", "მეთორმეტე", "მეცამეტე", "მეთოთხმეტე", "მეთხუთმეტე", "მეთექვსმეტე", "მეჩვიდმეტე", "მეთვრამეტე", "მეცხრამეტე", "მეოცე"];
+const KA_COUNT = ["", "ერთი", "ორი", "სამი", "ოთხი", "ხუთი", "ექვსი", "შვიდი", "რვა", "ცხრა", "ათი"];
+const KA_OF = ["", "ერთიდან", "ორიდან", "სამიდან", "ოთხიდან", "ხუთიდან", "ექვსიდან", "შვიდიდან", "რვიდან", "ცხრიდან", "ათიდან"];
+const KA_ALL = ["", "ერთადერთი", "ორივე", "სამივე", "ოთხივე", "ხუთივე", "ექვსივე", "შვიდივე", "რვავე", "ცხრავე", "ათივე"];
+
+/**
+ * Mariam telling how many flats are free on a floor (said a second after the visitor points at it
+ * on the hologram, or once it opens). The Georgian is written in words, as it is spoken, so the
+ * recording (`t-<hash>`, scripts in the AIL-328 notes) matches it word for word.
+ */
+export function freeLine(floor: number, free: number, total: number): Line {
+  const fl = KA_FLOOR[floor] ? `${KA_FLOOR[floor]} სართულზე` : `${floor}-ე სართულზე`;
+  if (free === 0) return { ka: `${fl} თავისუფალი ბინა აღარ დარჩა.`, en: `No flats are left free on floor ${floor}.` };
+  if (free === total) return { ka: `${fl} ${KA_ALL[total] ?? total} ბინა თავისუფალია.`, en: `All ${total} flats on floor ${floor} are free.` };
+  return { ka: `${fl} ${KA_OF[total] ?? total} ${KA_COUNT[free] ?? free} ბინაა თავისუფალი.`, en: `On floor ${floor}, ${free} of ${total} flats are free.` };
+}
+
 /**
  * The intro in one take (`public/assistant/<name>.webm|mp4`, Kling 2.5, 10 s, 1600 x 890): from the
  * door (its first frame is door.jpg) the visitor walks in, Mariam comes up greeting and hands over
@@ -270,64 +287,6 @@ export const WALKS: Partial<Record<string, { to: string; back: string; at: { x: 
   varketili: { to: "walk-varketili", back: "back-varketili", at: { x: 37.5, y: 35.8 } },
   vasilisko: { to: "walk-vasilisko", back: "back-vasilisko", at: { x: 64.5, y: 39 } },
 };
-
-/**
- * Choosing a floor out in the air (AssistantAir). `out`: Mariam opens her hand to the window and
- * the camera flies out through it and stops in the air beside the Varketili blocks (Kling 2.5,
- * daylight, 5 s; its first frame is the day room with her beside the centre case, its last the
- * aerial `still`). `in` flies back: the same camera move reversed. `still` is a Kling photograph of
- * the finished complex (1920 x 1080), shown as the screen's cover.
- *
- * `facades`: each block's faces measured on the still, in percent of it: the face's left and right
- * edges, its roof line and its foot read at each edge, and the storeys between them, counted down
- * from the block's highest floor less `skip` (storeys of a higher part above it). Floors below the
- * second are left out, as on the model.
- */
-export const AIR = {
-  out: "flyout",
-  in: "flyin",
-  /** The still by the site clock (Kling repaints of the day still, same framing). */
-  still: { day: "/assistant/air-varketili.jpg", dusk: "/assistant/air-varketili-dusk.jpg", night: "/assistant/air-varketili-night.jpg" },
-  ratio: 1920 / 1080,
-  facades: {
-    v2: [
-      { x: [12.1, 22.5], top: [29.3, 29.3], foot: [44.8, 44.8], n: 4, skip: 0 },
-      { x: [12.1, 22.9], top: [46, 46], foot: [63.3, 63.3], n: 5, skip: 4 },
-    ],
-    v3: [{ x: [24.8, 39.4], top: [28, 28], foot: [70, 70], n: 13, skip: 0 }],
-    v4: [
-      { x: [39.6, 51.7], top: [35.5, 35.5], foot: [48.5, 48.5], n: 3, skip: 0 },
-      { x: [39.6, 50.8], top: [51, 51], foot: [73, 73.5], n: 5, skip: 3 },
-      { x: [50.8, 55.9], top: [51, 51.5], foot: [73.5, 74.9], n: 5, skip: 3 },
-    ],
-    v6: [
-      { x: [56.8, 73.1], top: [33.8, 33.8], foot: [62.1, 62.1], n: 7, skip: 0 },
-      { x: [56.2, 73], top: [62.5, 62.5], foot: [80.3, 80.3], n: 4, skip: 7 },
-    ],
-    v7: [{ x: [76.3, 86.3], top: [33.5, 33.5], foot: [78.7, 78.7], n: 10, skip: 0 }],
-  } as Record<string, { x: [number, number]; top: [number, number]; foot: [number, number]; n: number; skip: number }[]>,
-};
-
-/** Every floor outline on the aerial still: one polygon (percent points) per face the floor crosses. */
-export function airFloors(floors: (block: string) => number) {
-  return Object.entries(AIR.facades).flatMap(([block, parts]) =>
-    parts.flatMap((p) =>
-      Array.from({ length: p.n }, (_, i) => {
-        const y = (side: 0 | 1, k: number) => p.top[side] + ((p.foot[side] - p.top[side]) * k) / p.n;
-        return {
-          block,
-          floor: floors(block) - p.skip - i,
-          points: [
-            [p.x[0], y(0, i)],
-            [p.x[1], y(1, i)],
-            [p.x[1], y(1, i + 1)],
-            [p.x[0], y(0, i + 1)],
-          ] as [number, number][],
-        };
-      }),
-    ),
-  ).filter((f) => f.floor >= 2);
-}
 
 export type LineId = keyof typeof LINES;
 export const lineId = (line: Line) => (Object.keys(LINES) as LineId[]).find((k) => LINES[k] === line);

@@ -109,6 +109,7 @@ export default function HoloBlock({
   picked,
   onPick,
   onLift,
+  onPoint,
 }: {
   block: string;
   floors: number;
@@ -118,6 +119,8 @@ export default function HoloBlock({
   onPick: (floor: number) => void;
   /** Where the picked slice is as it hands over (its middle and width on the screen, px), for the floor to rise from. */
   onLift?: (slice: { x: number; y: number; w: number }) => void;
+  /** The floor pointed at (pointer or arrow keys), or null once let go or a floor opens. */
+  onPoint?: (floor: number | null) => void;
 }) {
   const t = (en: string, ka: string) => (lang === "ka" ? ka : en);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -129,6 +132,11 @@ export default function HoloBlock({
   const reduce = useMedia(REDUCE);
   const touch = useMedia("(pointer: coarse)");
   const stack = useMemo(() => stackOf(floors), [floors]);
+  const pointed = picked === null ? hover : null;
+  useEffect(() => {
+    onPoint?.(pointed);
+    return () => onPoint?.(null);
+  }, [pointed, onPoint]);
 
   useEffect(() => {
     const el = rootRef.current;
