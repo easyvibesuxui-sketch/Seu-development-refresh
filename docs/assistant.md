@@ -62,8 +62,8 @@ take (`INTRO_CLIP` = `walkin-greet-handover`, Kling 2.5, 10 s, 1600 x 890, no au
 frame is `door.jpg` (framed the same way, so it starts on the door still), the doors open, Mariam
 walks up greeting and hands over the tablet, and its last frame is the visitor's hands holding it.
 Mariam's greeting voice starts with the clip; her next line waits until the greeting has
-finished. The clip starts with daylight and eases into the site clock's evening or night grade
-(`sun-img` + `sun-tint`, `.intro-grade`) as she walks up. The standing greeting clips (`greet`,
+finished. The clip plays as it was made, by day (owner decision, AIL-330: no evening, night or
+light change on the assistant). The standing greeting clips (`greet`,
 lip-synced `greet-ka`) are no longer played. Every clip (`Clip` in
 `AssistantExperience.tsx`) ends on its own if it is missing, blocked or makes no progress for
 2.5 s while the page is in view; a page opened in a background tab waits and continues once shown.
@@ -110,8 +110,8 @@ answer that names a floor brings up the block's hologram (and lifts that floor o
   it and the tablet rises into view with the CSS animation.
 - **The room around the tablet** (`AssistantRoom.tsx`, owner AIL-261: the projects stay visible,
   first person as in a real office). `ROOM_WIDE`: the room of the intro's last frame, wider to the
-  left and right (Kling Image 3.0 omni, 3104 x 1312, day / dusk / night with the same layout,
-  crossfading with the site clock's phase), shown sharp but for a light depth of field (1.5 px),
+  left and right (Kling Image 3.0 omni, 3104 x 1312, `room-wide-day.jpg`, always by day), shown
+  sharp but for a light depth of field (1.5 px),
   at normal brightness with a light vignette. Mariam and the models are as large as in the intro's
   frame; the rest of the still is room to turn (on a computer about 0.37 of the screen width each
   way, on a phone the whole still). `CLIP_FRAME` is where the intro's last frame (the old
@@ -129,9 +129,8 @@ answer that names a floor brings up the block's hologram (and lifts that floor o
   or a chat answer that opens its block) plays `turn-varketili` (Kling 2.5, 5 s, from her rest
   pose back to it) once in the room, at `CLIP_FRAME` over the wide still, cross-faded in and out
   in 0.4 s with feathered edges; meanwhile the view turns to Varketili and holds there (on a phone
-  halfway between Mariam and the model, so both stay in view). Daylight only: at dusk and night,
-  with reduced motion or in a hidden page it is skipped, because the daylight take does not sit in
-  the evening or night still without regrading the art. Green Yard and Vasilisko have no clip yet
+  halfway between Mariam and the model, so both stay in view). With reduced motion or in a hidden
+  page it is skipped. Green Yard and Vasilisko have no clip yet
   (the takes made for them point at Varketili); the view only turns to their models.
   `tabletTop()` mirrors the `.tablet-dock` sizes in globals.css.
 - **Hologram.** `HoloBlock.tsx`: the block as a stack of cyan floors (CSS 3D, scanline faces, an
@@ -147,7 +146,7 @@ answer that names a floor brings up the block's hologram (and lifts that floor o
 - **Mariam walks with the visitor** (`WALKS`, AIL-327/328). A project opened, she walks over to
   its model and stays there, also while the projects list is open again; another project opened,
   she turns and walks on to it (back through her place, then on: there are no model-to-model
-  takes yet). Daylight only.
+  takes yet). The room is always by day, so she walks at any hour.
 - **Open floor.** The tablet shows `Floor3D` for that floor as a flat top view only (AIL-190),
   flats open the apartment in the drawer as before. A floor switcher and "Building" step back;
   Escape steps back one level (drawer → floor → building → projects).
@@ -172,7 +171,10 @@ answer that names a floor brings up the block's hologram (and lifts that floor o
 ## Time of day (whole site)
 
 `src/lib/sunClock.ts` holds one time of day for every visual view: the home map, the project
-sun study, the block's 3D floor, the apartment stage and the assistant's tablet. It starts at
+sun study, the block's 3D floor and the apartment stage. The assistant is not lit by it (owner
+decision, AIL-330): its tablet has no time-of-day bar, the room, Mariam's clips, the intro and the
+goodbye are always the day takes, `main.showroom` holds `--sun-dark` and `--sun-warm` at 0 for
+the hologram and the open floor, and `Floor3D sun={false}` lights the floor at `MIDDAY`. It starts at
 "now" in Tbilisi, is saved in `localStorage` (`seu-sun`, falls back to now after six hours) and
 syncs across tabs. It writes `--sun-dark` (0 day … 1 night), `--sun-warm` (low sun) and
 `--sun-az` on `<html>`.

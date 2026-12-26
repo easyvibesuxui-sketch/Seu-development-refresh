@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { withBase } from "@/data/projects";
@@ -16,7 +16,6 @@ import {
   lineId,
   MARIAM_MOVES,
   MARIAM_TALK,
-  litClip,
   MARIAM_X,
   MARIAM_Y,
   textVoiceId,
@@ -34,7 +33,6 @@ import {
 } from "@/data/assistant";
 import { BYE, CANT_ANSWER, questionLang, SUGGESTIONS, templateEngine, type ChatAct, type ChatEngine, type ChatReply, type SuggestionId } from "@/data/chat";
 import { langOf, localize } from "@/lib/i18n";
-import { useSunLight } from "@/lib/sunClock";
 import LogoMark from "@/components/brand/LogoMark";
 import Icon from "@/components/ui/Icon";
 import AssistantFloorDrawer from "./AssistantFloorDrawer";
@@ -106,7 +104,6 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   const [soundOn, setSoundOn] = useState(true);
   const [speaking, setSpeaking] = useState(false);
   const [said, setSaid] = useState(0);
-  const { phase } = useSunLight();
   const voice = useRef<HTMLAudioElement | null>(null);
   const still = useRef(false);
   const opens = useRef(0);
@@ -208,12 +205,11 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
    * Mariam walks over to the model of the open project and stays beside it, also while the
    * visitor looks through the projects again; another project picked, she turns and walks on to
    * its model (through her place: back, then on). Each walk plays to its end: a project picked
-   * meanwhile waits for it (nothing on the tablet waits for her). Only by
-   * day (her clips are daylight takes, not regraded for the evening or night still) and not with
-   * reduced motion; otherwise, or once dusk falls while she stands beside a model, she is simply
-   * at her place (fading back to it).
+   * meanwhile waits for it (nothing on the tablet waits for her). The room is always by day, so
+   * she walks at any hour; not with reduced motion, or once a clip fails: then she is simply at
+   * her place (fading back to it).
    */
-  const canWalk = walksOn && phase === "day" && !reduced && scene === "tablet";
+  const canWalk = walksOn && !reduced && scene === "tablet";
   const target = canWalk && walkTo && WALKS[walkTo] ? walkTo : null;
   if (!walk.clip && walk.at !== target) {
     if (!canWalk) setWalk((w) => ({ ...w, at: null, gone: w.at }));
@@ -229,23 +225,20 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 
   /*
    * Mariam moving where she stands (MARIAM_TALK, MARIAM_MOVES): at her place or beside Varketili's
-   * model, not while she walks and not with reduced motion. By dusk or night she only stands at her
-   * place, and her takes there come in that light (MARIAM_LIT). She talks while her voice plays; a
+   * model, not while she walks and not with reduced motion. She talks while her voice plays; a
    * gesture (the projects asked for, a visit, a block picked) plays once and goes before the talk.
    */
   const stand =
     walksOn && !reduced && scene === "tablet" && !walk.clip && !walk.gone ? (canWalk ? (walk.at ?? "rest") : "rest") : null;
   const standAt = useRef(stand);
-  const lightAt = useRef(phase);
   useEffect(() => {
     standAt.current = stand;
-    lightAt.current = phase;
-  }, [stand, phase]);
+  }, [stand]);
   const [move, setMove] = useState<{ clip: string; at: string; n: number } | null>(null);
   const moves = useRef(0);
   const gesture = useCallback((kind: MariamMove) => {
     const m = MARIAM_MOVES[kind];
-    if (standAt.current === m.at && litClip(m.clip, lightAt.current)) setMove({ clip: m.clip, at: m.at, n: ++moves.current });
+    if (standAt.current === m.at) setMove({ clip: m.clip, at: m.at, n: ++moves.current });
   }, []);
   const moved = useCallback(() => setMove(null), []);
 
@@ -670,7 +663,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 
   return (
-    <main lang={lang} data-low={low || undefined} className="showroom tone-dark fixed inset-0 overflow-clip bg-seu-ink text-white">
+    <main lang={lang} data-low={low || undefined} style={DAYLIGHT} className="showroom tone-dark fixed inset-0 overflow-clip bg-seu-ink text-white">
       {/* Door: the first frame of the intro (framed as the clip, so the clip starts on it). */}
       {(scene === "door" || scene === "intro") && (
         <div className="absolute inset-0">
@@ -685,17 +678,17 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
         </p>
       )}
 
-      {/* First person with the tablet: the wide showroom around it (Mariam and the models), in its
-          day, evening or night light by the site clock, and Mariam walking over to the model of the
-          open project and back (her clips over her place in the still). */}
+      {/* First person with the tablet: the wide showroom around it (Mariam and the models), always
+          by day, and Mariam walking over to the model of the open project and back (her clips over
+          her place in the still). */}
       {(scene === "tablet" || (scene === "bye" && !byeOver)) && (
-        <AssistantRoom phase={phase} look={look} push={push} hold={holdAt ? holdAt.at.x / 100 : null} low={low} mariam={mariam} beside={!!walk.at && walk.at === lookId && !walk.clip} intro={clipOut} onSway={sway}>
+        <AssistantRoom look={look} push={push} hold={holdAt ? holdAt.at.x / 100 : null} low={low} mariam={mariam} beside={!!walk.at && walk.at === lookId && !walk.clip} intro={clipOut} onSway={sway}>
           <MariamWalk walk={walk} onWalked={walked} onFail={cantWalk} onFaded={faded} />
-          <MariamMoves at={stand} phase={phase} move={move} talk={speaking} onMoved={moved} />
+          <MariamMoves at={stand} move={move} talk={speaking} onMoved={moved} />
         </AssistantRoom>
       )}
       {/* The intro in one take: the walk-in, Mariam's greeting and the hand-over; its last frame
-          dissolves into the room. Eased into the evening or night grade as she walks up. It loads
+          dissolves into the room. It loads
           while the door is showing; if it cannot play through smoothly it gives way to the tablet,
           as Skip does (her greeting goes on). On a phone its crop follows her. */}
       {INTRO_CLIP && (scene === "intro" || (scene === "door" && !reduced) || (scene === "tablet" && clipOut)) && (
@@ -707,19 +700,17 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
             onEnd={fromIntro}
             onFail={skipIntro}
             crop={introCrop}
-            className={`sun-img max-md:object-[42%_50%] ${scene === "door" ? "" : "intro-grade"}`}
+            className="max-md:object-[42%_50%]"
           />
-          {scene !== "door" && <span className="sun-tint intro-grade" aria-hidden />}
         </div>
       )}
       {/* Handing back the tablet: the goodbye clip comes in over the room as the live tablet fades
-          from the hands (the clip starts on the intro's last frame, the tablet held out), graded
-          like the intro by the site clock; its last frame stays under the door's "Come in". */}
+          from the hands (the clip starts on the intro's last frame, the tablet held out); its last
+          frame stays under the door's "Come in". */}
       {scene === "bye" && (
         <div className="bye-in absolute inset-0">
-          <img src={withBase(`/assistant/${GOODBYE_CLIP}-last.jpg`)} alt="" className="sun-img bye-grade absolute inset-0 h-full w-full object-cover max-md:object-[42%_50%]" />
-          {!reduced && <Clip name={GOODBYE_CLIP} onEnd={byeEnd} crop={byeCrop} className="sun-img bye-grade max-md:object-[42%_50%]" />}
-          <span className="sun-tint bye-grade" aria-hidden />
+          <img src={withBase(`/assistant/${GOODBYE_CLIP}-last.jpg`)} alt="" className="absolute inset-0 h-full w-full object-cover max-md:object-[42%_50%]" />
+          {!reduced && <Clip name={GOODBYE_CLIP} onEnd={byeEnd} crop={byeCrop} className="max-md:object-[42%_50%]" />}
           {byeOver && <div className="absolute inset-0 bg-gradient-to-t from-seu-ink/80 via-seu-ink/10 to-seu-ink/40" />}
         </div>
       )}
@@ -794,6 +785,12 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
   );
 }
 
+/**
+ * Always by day (owner decision, AIL-330): the site clock's light (--sun-dark, --sun-warm on
+ * <html>) is held at day for everything in the showroom, the hologram and the open floor too.
+ */
+const DAYLIGHT = { "--sun-dark": 0, "--sun-warm": 0 } as CSSProperties;
+
 type Walk = { at: string | null; clip: { model: string; back: boolean } | null; n: number; gone: string | null };
 
 /**
@@ -802,8 +799,8 @@ type Walk = { at: string | null; clip: { model: string; back: boolean } | null; 
  * while she stands beside the model. The clips start on the frame under them (the still at her
  * place, or the frame she stands in) and end on the next one, so each change is a cut nobody
  * sees: no fades. The frame beside the model loads with the walk there, is laid under it once it
- * plays, and stays under the walk back until that ends. `gone`: she was beside that model and fades back to her place (dusk fell,
- * or a clip failed). A clip that cannot play (missing, blocked, stalled) ends the walks (`onFail`).
+ * plays, and stays under the walk back until that ends. `gone`: she was beside that model and fades back to her place (a clip
+ * failed). A clip that cannot play (missing, blocked, stalled) ends the walks (`onFail`).
  */
 function MariamWalk({ walk, onWalked, onFail, onFaded }: { walk: Walk; onWalked: () => void; onFail: () => void; onFaded: () => void }) {
   const { at, clip, gone } = walk;
@@ -835,24 +832,22 @@ function MariamWalk({ walk, onWalked, onFail, onFaded }: { walk: Walk; onWalked:
 /**
  * Mariam moving where she stands (`at`: her place, `rest`, or beside a model; null while she
  * walks or with reduced motion): a gesture (`move`) once, or else her talk loop while `talk` (her
- * voice is playing), in the light of `phase` (litClip). Each take starts and ends on the frame
+ * voice is playing). Each take starts and ends on the frame
  * under it. When her voice stops, the loop plays out if it is nearly over, otherwise it fades back
  * into that frame.
  */
 function MariamMoves({
   at,
-  phase,
   move,
   talk,
   onMoved,
 }: {
   at: string | null;
-  phase: "day" | "dusk" | "night";
   move: { clip: string; at: string; n: number } | null;
   talk: boolean;
   onMoved: () => void;
 }) {
-  const talkClip = at ? litClip(MARIAM_TALK[at], phase) : undefined;
+  const talkClip = at ? MARIAM_TALK[at] : undefined;
   // The talk loop on stage (it stays to play out or fade after her voice stops).
   const [talking, setTalking] = useState<string | null>(null);
   const gest = move && move.at === at ? move : null;
@@ -860,8 +855,7 @@ function MariamMoves({
   if (talking && (gest || !at || talking !== talkClip)) setTalking(null);
   const box = { left: `${CLIP_FRAME.left}%`, top: `${CLIP_FRAME.top}%`, width: `${CLIP_FRAME.width}%`, height: `${CLIP_FRAME.height}%` };
   const done = useCallback(() => setTalking(null), []);
-  const gestClip = gest ? litClip(gest.clip, phase) : undefined;
-  if (gest && gestClip) return <Moment key={`move-${gest.n}-${phase}`} name={gestClip} on loop={false} style={box} onEnd={onMoved} />;
+  if (gest) return <Moment key={`move-${gest.n}`} name={gest.clip} on loop={false} style={box} onEnd={onMoved} />;
   if (talking) return <Moment key={`talk-${talking}`} name={talking} on={talk} loop style={box} onEnd={done} />;
   return null;
 }

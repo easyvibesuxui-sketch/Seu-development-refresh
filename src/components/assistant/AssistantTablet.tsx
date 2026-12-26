@@ -6,7 +6,6 @@ import { blockById, unitsOn, varketiliBlocks, type Unit } from "@/data/inventory
 import { projects, statusIn, withBase } from "@/data/projects";
 import { MODELS, UI, type Lang, type Model } from "@/data/assistant";
 import Floor3D, { HOLO_HANDOFF, type RiseFrom } from "@/components/project/Floor3D";
-import SunDial from "@/components/ui/SunDial";
 import Icon from "@/components/ui/Icon";
 import HoloBlock from "./HoloBlock";
 import HoldingHands from "./HoldingHands";
@@ -311,10 +310,6 @@ export default function AssistantTablet({
                   stage,
                 )}
               {holo && <HoloBlock key={block} block={block} floors={floors} lang={lang} picked={lift} onPick={onFloor} onLift={onLift} onPoint={onPointFloor} />}
-            </div>
-
-            <div className="relative z-20 flex justify-center px-3 pb-2 pt-1 sm:pb-4">
-              <SunDial compact lang={lang} />
             </div>
           </div>
 

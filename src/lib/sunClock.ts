@@ -111,6 +111,9 @@ export function lightOf(s: SunClock): SunLight {
 
 export const useSunLight = () => lightOf(useSunClock());
 
+/** Midday light, for a view the clock does not light (the assistant is always by day). */
+export const MIDDAY: SunLight = lightOf(SERVER);
+
 /** The slider's span for a day: an hour before sunrise into the night. */
 export function daySpan(s: SunClock) {
   const t = sunTimes(dayOf(s), SITE[1], SITE[0], UTC_OFFSET);

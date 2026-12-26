@@ -10,7 +10,7 @@ import { useHref, useLang } from "@/lib/useLang";
 import Icon from "@/components/ui/Icon";
 import SunDial from "@/components/ui/SunDial";
 import { UNIT_SHAPES, centre } from "@/data/floorplan";
-import { useSunLight } from "@/lib/sunClock";
+import { MIDDAY, useSunLight } from "@/lib/sunClock";
 
 /*
  * 3D floor: the Kling cutaway of the top floor (public/images/floor-cutaway.jpg) opens the
@@ -65,7 +65,7 @@ export default function Floor3D({
   onOpen?: (u: Unit) => void;
   /** Fill the parent's height instead of keeping the stage's own proportions. */
   fit?: boolean;
-  /** Show the time-of-day bar on the stage. */
+  /** Follow the site's clock and show its time-of-day bar; false: always lit by day, no bar (the assistant). */
   sun?: boolean;
   /**
    * "photo": the cutaway photo pushes in and hands over to the slab. "holo": the slab arrives
@@ -103,7 +103,8 @@ export default function Floor3D({
   const [hover, setHover] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [top, setTop] = useState(false);
-  const light = useSunLight();
+  const clockLight = useSunLight();
+  const light = sun ? clockLight : MIDDAY;
   // Where the slab settles after its intro: the turned 3D view, or flat under the camera.
   const settle = (): View => (flat ? { a: 0, t: 0, s: rest().s, y: 0, ox: 0, oy: 0 } : rest());
 

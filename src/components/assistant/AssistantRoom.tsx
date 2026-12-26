@@ -7,7 +7,7 @@ import { CLIP_FRAME, ROOM_WIDE } from "@/data/assistant";
 /*
  * The showroom around the tablet, first person, as if standing in it: Mariam and the three scale
  * models stay in view above and beside the tablet, only a touch out of focus. The room is a wide
- * Kling still of the room the intro ends in (day, evening or night by the site clock), wider than
+ * Kling still of the room the intro ends in (always by day: the site clock does not light it), wider than
  * the screen so the view can turn left and right; code only places and moves it.
  *
  * - Taking the tablet: the room starts where the intro clip left it (its frame inside the wide
@@ -195,7 +195,6 @@ function framing(box: Box, vw: number, vh: number, f: Focus): Aim | null {
 }
 
 export default function AssistantRoom({
-  phase,
   look,
   push = 0,
   hold = null,
@@ -206,7 +205,6 @@ export default function AssistantRoom({
   onSway,
   children,
 }: {
-  phase: "day" | "dusk" | "night";
   /** The model to face, as its middle on the still (0..1 across and down), or null. */
   look: Spot | null;
   /** How far to push in on that model: 0 not at all, 1 all the way (a picked project). */
@@ -416,9 +414,7 @@ export default function AssistantRoom({
     <div className="absolute inset-0 overflow-hidden" aria-hidden>
       {box && (
         <div ref={room} className="room" style={{ width: box.w, height: box.h, left: box.left, top: box.top }}>
-          {(["day", "dusk", "night"] as const).map((p) => (
-            <img key={p} src={withBase(ROOM_WIDE.src[p])} alt="" draggable={false} className="room__img" style={{ opacity: phase === p ? 1 : 0 }} />
-          ))}
+          <img src={withBase(ROOM_WIDE.src)} alt="" draggable={false} className="room__img" />
           {children}
         </div>
       )}

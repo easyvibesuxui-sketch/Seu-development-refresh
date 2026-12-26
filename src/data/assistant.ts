@@ -243,17 +243,18 @@ export function freeLine(floor: number, free: number, total: number): Line {
  * The intro in one take (`public/assistant/<name>.webm|mp4`, Kling 2.5, 10 s, 1600 x 890): from the
  * door (its first frame is door.jpg) the visitor walks in, Mariam comes up greeting and hands over
  * the tablet; the last frame is the visitor's hands holding it. Her greeting voice starts with it.
- * One daylight clip, eased into the site clock's evening or night grade as it plays. Null skips
+ * One daylight clip, shown as it is (the assistant is always by day). Null skips
  * it and the tablet simply rises into view.
  */
 export const INTRO_CLIP: string | null = "walkin-greet-handover";
 
 /**
  * The showroom around the tablet (AssistantRoom): the same room as the intro's last frame, wider to
- * the left and right (Kling stills, 3104 x 1312), per time of day, all three with the same layout.
+ * the left and right (Kling still, 3104 x 1312), always by day: the site clock does not light the
+ * assistant (owner decision, AIL-330).
  */
 export const ROOM_WIDE = {
-  src: { day: "/assistant/room-wide-day.jpg", dusk: "/assistant/room-wide-dusk.jpg", night: "/assistant/room-wide-night.jpg" },
+  src: "/assistant/room-wide-day.jpg",
   ratio: 3104 / 1312,
 } as const;
 
@@ -273,7 +274,7 @@ export const MARIAM_Y = 35.8;
 
 /**
  * Mariam walking over to a project's model when it opens on the tablet, and back to her place
- * when the visitor goes back to the projects (Kling 2.5, daylight only), played in the room at
+ * when the visitor goes back to the projects (Kling 2.5), played in the room at
  * CLIP_FRAME (`public/assistant/<name>.webm|mp4`, 1600 x 900). Vasilisko: across the room to the
  * right case, 5 s each way (two takes). Varketili: a step to the centre case, 5 s; back is the same
  * take reversed. Green Yard: she turns to the left case behind her, 2.6 s (the take's first half
@@ -289,7 +290,8 @@ export const WALKS: Partial<Record<string, { to: string; back: string; at: { x: 
 };
 
 /**
- * Mariam moving where she stands (Kling 2.5 by day, 5 s, played at CLIP_FRAME like her
+ * Mariam moving where she stands (Kling 2.5, 5 s; "present" Kling 4.0, sweeping across all three
+ * models), played at CLIP_FRAME like her
  * walks): each take starts and ends on the frame under it, her place in the still (`rest`) or the
  * frame beside Varketili's model (`varketili`), so it comes and goes unseen.
  * - `MARIAM_TALK`: she talks while her voice plays (looped while she speaks).
@@ -305,17 +307,7 @@ export const MARIAM_MOVES = {
 export type MariamMove = keyof typeof MARIAM_MOVES;
 
 /**
- * Mariam's takes at her place also come by dusk and night (Kling 4.0, from the evening and night
- * stills at CLIP_FRAME, `<name>-dusk|night.webm|mp4`), since by then she stays at her place; the
- * day take of "present" (Kling 4.0) sweeps across all three models.
- */
-export const MARIAM_LIT: ReadonlySet<string> = new Set(["talk-rest", "present", "visit"]);
-/** The take to play in the site clock's light, or undefined if there is none in that light. */
-export const litClip = (name: string | undefined, phase: "day" | "dusk" | "night") =>
-  !name ? undefined : phase === "day" ? name : MARIAM_LIT.has(name) ? `${name}-${phase}` : undefined;
-
-/**
- * Handing back the tablet (Kling 2.5, full screen like the intro, graded by the site clock): it
+ * Handing back the tablet (Kling 2.5, full screen like the intro, by day like it): it
  * starts on the intro's last frame (the visitor's hands holding the tablet out), Mariam takes it,
  * holds it to her and waves goodbye; it ends on that frame (`goodbye-last.jpg`).
  */
