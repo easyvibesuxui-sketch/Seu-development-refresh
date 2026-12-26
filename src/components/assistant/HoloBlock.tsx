@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { unitsOn } from "@/data/inventory";
 import { withBase } from "@/data/projects";
 import type { Lang } from "@/data/assistant";
@@ -133,10 +133,22 @@ export default function HoloBlock({
   const touch = useMedia("(pointer: coarse)");
   const stack = useMemo(() => stackOf(floors), [floors]);
   const pointed = picked === null ? hover : null;
+  // Only a floor the visitor points at counts (a moving pointer or the arrow keys), not one that
+  // turns under a pointer resting where the hologram came up.
+  const moved = useRef(0);
+  const told = useRef<number | null>(null);
+  const tell = useCallback(
+    (f: number | null) => {
+      if (f === told.current) return;
+      told.current = f;
+      onPoint?.(f);
+    },
+    [onPoint],
+  );
   useEffect(() => {
-    onPoint?.(pointed);
-    return () => onPoint?.(null);
-  }, [pointed, onPoint]);
+    if (pointed === null || performance.now() - moved.current < 400) tell(pointed);
+  }, [pointed, tell]);
+  useEffect(() => () => tell(null), [tell]);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -338,6 +350,7 @@ export default function HoloBlock({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
+    moved.current = performance.now();
     const cur = hover ?? Math.max(2, Math.round(floors / 2));
     if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
@@ -369,6 +382,10 @@ export default function HoloBlock({
         `ბლოკი ${block.slice(1)}, ${floors} სართული. ზემოთ და ქვემოთ ისრებით აირჩიეთ სართული, Enter-ით გახსენით.`,
       )}
       onPointerLeave={() => setHover(null)}
+      onPointerMove={() => {
+        moved.current = performance.now();
+        tell(pointed);
+      }}
       onKeyDown={onKeyDown}
     >
       <div aria-hidden className="holo__glow" style={picked !== null ? { opacity: 0 } : undefined} />
