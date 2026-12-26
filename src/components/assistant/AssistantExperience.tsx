@@ -16,6 +16,7 @@ import {
   lineId,
   MARIAM_MOVES,
   MARIAM_TALK,
+  litClip,
   MARIAM_X,
   MARIAM_Y,
   textVoiceId,
@@ -228,19 +229,23 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
 
   /*
    * Mariam moving where she stands (MARIAM_TALK, MARIAM_MOVES): at her place or beside Varketili's
-   * model, by day like her walks, not while she walks. She talks while her voice plays; a gesture
-   * (the projects asked for, a visit, a block picked) plays once and goes before the talk.
+   * model, not while she walks and not with reduced motion. By dusk or night she only stands at her
+   * place, and her takes there come in that light (MARIAM_LIT). She talks while her voice plays; a
+   * gesture (the projects asked for, a visit, a block picked) plays once and goes before the talk.
    */
-  const stand = canWalk && !walk.clip && !walk.gone ? (walk.at ?? "rest") : null;
+  const stand =
+    walksOn && !reduced && scene === "tablet" && !walk.clip && !walk.gone ? (canWalk ? (walk.at ?? "rest") : "rest") : null;
   const standAt = useRef(stand);
+  const lightAt = useRef(phase);
   useEffect(() => {
     standAt.current = stand;
-  }, [stand]);
+    lightAt.current = phase;
+  }, [stand, phase]);
   const [move, setMove] = useState<{ clip: string; at: string; n: number } | null>(null);
   const moves = useRef(0);
   const gesture = useCallback((kind: MariamMove) => {
     const m = MARIAM_MOVES[kind];
-    if (standAt.current === m.at) setMove({ clip: m.clip, at: m.at, n: ++moves.current });
+    if (standAt.current === m.at && litClip(m.clip, lightAt.current)) setMove({ clip: m.clip, at: m.at, n: ++moves.current });
   }, []);
   const moved = useCallback(() => setMove(null), []);
 
@@ -686,7 +691,7 @@ export default function AssistantExperience({ engine = templateEngine }: { engin
       {(scene === "tablet" || (scene === "bye" && !byeOver)) && (
         <AssistantRoom phase={phase} look={look} push={push} hold={holdAt ? holdAt.at.x / 100 : null} low={low} mariam={mariam} beside={!!walk.at && walk.at === lookId && !walk.clip} intro={clipOut} onSway={sway}>
           <MariamWalk walk={walk} onWalked={walked} onFail={cantWalk} onFaded={faded} />
-          <MariamMoves at={stand} move={move} talk={speaking} onMoved={moved} />
+          <MariamMoves at={stand} phase={phase} move={move} talk={speaking} onMoved={moved} />
         </AssistantRoom>
       )}
       {/* The intro in one take: the walk-in, Mariam's greeting and the hand-over; its last frame
@@ -829,12 +834,25 @@ function MariamWalk({ walk, onWalked, onFail, onFaded }: { walk: Walk; onWalked:
 
 /**
  * Mariam moving where she stands (`at`: her place, `rest`, or beside a model; null while she
- * walks, by dusk or night, or with reduced motion): a gesture (`move`) once, or else her talk loop
- * while `talk` (her voice is playing). Each take starts and ends on the frame under it. When her
- * voice stops, the loop plays out if it is nearly over, otherwise it fades back into that frame.
+ * walks or with reduced motion): a gesture (`move`) once, or else her talk loop while `talk` (her
+ * voice is playing), in the light of `phase` (litClip). Each take starts and ends on the frame
+ * under it. When her voice stops, the loop plays out if it is nearly over, otherwise it fades back
+ * into that frame.
  */
-function MariamMoves({ at, move, talk, onMoved }: { at: string | null; move: { clip: string; at: string; n: number } | null; talk: boolean; onMoved: () => void }) {
-  const talkClip = at ? MARIAM_TALK[at] : undefined;
+function MariamMoves({
+  at,
+  phase,
+  move,
+  talk,
+  onMoved,
+}: {
+  at: string | null;
+  phase: "day" | "dusk" | "night";
+  move: { clip: string; at: string; n: number } | null;
+  talk: boolean;
+  onMoved: () => void;
+}) {
+  const talkClip = at ? litClip(MARIAM_TALK[at], phase) : undefined;
   // The talk loop on stage (it stays to play out or fade after her voice stops).
   const [talking, setTalking] = useState<string | null>(null);
   const gest = move && move.at === at ? move : null;
@@ -842,7 +860,8 @@ function MariamMoves({ at, move, talk, onMoved }: { at: string | null; move: { c
   if (talking && (gest || !at || talking !== talkClip)) setTalking(null);
   const box = { left: `${CLIP_FRAME.left}%`, top: `${CLIP_FRAME.top}%`, width: `${CLIP_FRAME.width}%`, height: `${CLIP_FRAME.height}%` };
   const done = useCallback(() => setTalking(null), []);
-  if (gest) return <Moment key={`move-${gest.n}`} name={gest.clip} on loop={false} style={box} onEnd={onMoved} />;
+  const gestClip = gest ? litClip(gest.clip, phase) : undefined;
+  if (gest && gestClip) return <Moment key={`move-${gest.n}-${phase}`} name={gestClip} on loop={false} style={box} onEnd={onMoved} />;
   if (talking) return <Moment key={`talk-${talking}`} name={talking} on={talk} loop style={box} onEnd={done} />;
   return null;
 }

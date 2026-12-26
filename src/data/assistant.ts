@@ -289,7 +289,7 @@ export const WALKS: Partial<Record<string, { to: string; back: string; at: { x: 
 };
 
 /**
- * Mariam moving where she stands (Kling 2.5, daylight only, 5 s, played at CLIP_FRAME like her
+ * Mariam moving where she stands (Kling 2.5 by day, 5 s, played at CLIP_FRAME like her
  * walks): each take starts and ends on the frame under it, her place in the still (`rest`) or the
  * frame beside Varketili's model (`varketili`), so it comes and goes unseen.
  * - `MARIAM_TALK`: she talks while her voice plays (looped while she speaks).
@@ -303,6 +303,16 @@ export const MARIAM_MOVES = {
   point: { clip: "point-varketili", at: "varketili" },
 } as const;
 export type MariamMove = keyof typeof MARIAM_MOVES;
+
+/**
+ * Mariam's takes at her place also come by dusk and night (Kling 4.0, from the evening and night
+ * stills at CLIP_FRAME, `<name>-dusk|night.webm|mp4`), since by then she stays at her place; the
+ * day take of "present" (Kling 4.0) sweeps across all three models.
+ */
+export const MARIAM_LIT: ReadonlySet<string> = new Set(["talk-rest", "present", "visit"]);
+/** The take to play in the site clock's light, or undefined if there is none in that light. */
+export const litClip = (name: string | undefined, phase: "day" | "dusk" | "night") =>
+  !name ? undefined : phase === "day" ? name : MARIAM_LIT.has(name) ? `${name}-${phase}` : undefined;
 
 /**
  * Handing back the tablet (Kling 2.5, full screen like the intro, graded by the site clock): it
