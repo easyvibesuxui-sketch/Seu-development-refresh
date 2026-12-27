@@ -17,7 +17,7 @@ import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
 import { langOf } from "@/lib/i18n";
 import { BLOCKS, OFFICE, PROJECTS, SITE, STATUS, VIEW, viewEn, blockById, bedroomsText, handoverText, handoverMid, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
-import { CHIPS, TEXT, bedChips, dayKey, fromDayKey, placeOf, reply as engineReply, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
+import { CHIPS, TEXT, bedChips, dayKey, fromDayKey, placeOf, reply as engineReply, replyWholeWords, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
 import { daylight, hhmm, nowMinutes, seasonDate, sunAt, sunSentence, type Season } from "./sun";
 import Phone, { DAY_FMT, type Msg, type SheetMode } from "./Phone";
 import { PlanSvg, PrintSheet } from "./Plan";
@@ -73,7 +73,12 @@ const NOT_A_NAME = new Set(
     "რა რამდენი სად როდის როგორ რატომ ვინ რომელი შეიძლება მინდა მაჩვენე მითხარი გაქვთ კი არა დიახ მადლობა ნახვამდის გამარჯობა სალამი " +
     "ფასი ფასები ღირს ღირებულება განვადება ფასდაკლება ლარი ლარში დოლარი პარკინგი ავტოსადგომი ვიზიტი პროექტი პროექტები ბინა ბინები იპოთეკა " +
     "კონტაქტი ტელეფონი ნომერი მისამართი ლოკაცია მეტრო სკოლა ეზო ოჯახი ოჯახისთვის სტუდიო მზე მზიანი ბლოკი სართული მაკეტი მაკეტები ბარათი " +
-    "საძინებელი საძინებლიანი ოთახი ოთახიანი ვასილისკო ვარკეთილი გრინ იარდი გამოტოვება იაფი დიდი პატარა მაღალი"
+    "საძინებელი საძინებლიანი ოთახი ოთახიანი ვასილისკო ვარკეთილი გრინ იარდი გამოტოვება იაფი დიდი პატარა მაღალი " +
+    // Words she has no answer for, but that are never a name ("Balcony", "Pets", "Later").
+    "pet pets dog dogs cat cats balcony balconies terrace pool kindergarten garden brochure catalog catalogue penthouse duplex completion " +
+    "map office later now not english georgian russian plan plans layout rent installment installments instalment instalments " +
+    "აივანი აივნით ტერასა ბაღი ცხოველი ცხოველები ძაღლი კატა აუზი მოგვიანებით ახლა პენტჰაუსი დუპლექსი ბროშურა კატალოგი რუკა ოფისი " +
+    "ქართული ინგლისური რუსული გეგმა ნახაზი ქირა"
   ).split(" "),
 );
 
@@ -422,10 +427,18 @@ export default function AssistantG() {
       // Her first question is the visitor's name, but a question or a goodbye typed instead is answered.
       if (c.awaitingName) {
         const clean = text.trim().replace(/[.!,]+$/, "");
+        // "Skip" typed instead of tapped.
+        if (/^(?:skip|გამოტოვება)$/i.test(clean)) {
+          c.awaitingName = false;
+          mariam([{ text: l === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+          return;
+        }
         const words = clean.toLowerCase().split(/[\s,]+/).filter(Boolean);
         const looksLikeName = clean.length <= 30 && words.length <= 3 && !/[?0-9@]/.test(clean) && !/(apartment|find|show|book|ბინ|მიპოვ|მაჩვენ|ვიზიტ)/i.test(clean);
-        // "Shelly", "Ricardo", "Homer", "ლარისა" hide a keyword inside the name; only a whole request word makes it a request.
-        if (looksLikeName && r.text !== TEXT.hello && !words.some((w) => NOT_A_NAME.has(w))) return takeName(capName(clean));
+        // A name is taken only when, read word by word, the message asks for nothing: "Goodbye", "Discount",
+        // "კომპანია" are answered, while "Shelly", "Ricardo", "Homer", "ლარისა" (a keyword hidden inside a name) are names.
+        const asksNothing = !words.some((w) => NOT_A_NAME.has(w)) && replyWholeWords(text, engineCtx(l)).text === TEXT.unknown;
+        if (looksLikeName && r.text !== TEXT.hello && asksNothing) return takeName(capName(clean));
       }
       if (c.awaitingName && (r.text === TEXT.unknown || r.text === TEXT.hello)) {
         // "Hello": she greets back and asks again.
@@ -937,7 +950,7 @@ export default function AssistantG() {
       </div>
 
       {/* Top bar. */}
-      <header className={s.top}>
+      <header className={s.top} data-g-avoid="">
         <Link className={s.topBtn} href={lang === "ka" ? "/" : "/en/"} aria-label={tr(UI.site, lang)}>
           <span aria-hidden>←</span>{" "}
           <span className={`${s.hideSm} ${s.hideMd}`} aria-hidden>
@@ -1029,7 +1042,7 @@ export default function AssistantG() {
 
       {/* Sun and shadows, on the model when zoomed in (not while the phone's chat covers the model). */}
       {visiting && zoomed && gl && !(mobile && sheet === "full") && (
-        <section className={s.sun} aria-label={tr(UI.sunTitle, lang)}>
+        <section className={s.sun} aria-label={tr(UI.sunTitle, lang)} data-g-avoid="">
           <div className={s.sunRow}>
             <strong>☀ {tr(UI.sunTitle, lang)}</strong>
             <output className={s.sunTime} aria-live="off">

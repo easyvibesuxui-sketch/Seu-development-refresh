@@ -139,7 +139,7 @@ export default function Phone(p: Props) {
 
   if (!p.open && !p.mobile && !p.flat)
     return (
-      <button type="button" className={s.bubble} onClick={() => p.onOpen(true)} aria-label={t(UI.openChat, lang)}>
+      <button type="button" className={s.bubble} onClick={() => p.onOpen(true)} aria-label={t(UI.openChat, lang)} data-g-avoid="">
         <span className={s.avatar} aria-hidden>
           M
         </span>
@@ -155,7 +155,7 @@ export default function Phone(p: Props) {
 
   const sheetNext: Record<SheetMode, SheetMode> = { peek: "half", half: "full", full: "half" };
   return (
-    <section className={`${s.phone} ${p.mobile ? s.sheet : ""} ${p.flat ? s.flat : ""}`} data-sheet={p.mobile ? p.sheet : undefined} aria-label={lang === "ka" ? "ჩატი მარიამთან" : "Chat with Mariam"}>
+    <section className={`${s.phone} ${p.mobile ? s.sheet : ""} ${p.flat ? s.flat : ""}`} data-sheet={p.mobile ? p.sheet : undefined} data-g-avoid="" aria-label={lang === "ka" ? "ჩატი მარიამთან" : "Chat with Mariam"}>
       {p.mobile && (
         <div className={s.handleRow}>
           <button type="button" className={s.handle} onClick={() => p.onSheet(sheetNext[p.sheet])} aria-label={t(p.sheet === "full" ? UI.sheetDown : UI.sheetUp, lang)}>

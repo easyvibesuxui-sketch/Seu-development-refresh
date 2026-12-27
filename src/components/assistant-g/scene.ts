@@ -1192,10 +1192,40 @@ export class ShowroomScene {
     this.updateAnchors();
   };
 
+  /** Boxes that sit over the model (top bar, messenger, sun control), in the anchors' coordinates. */
+  private avoidRects(): { l: number; t: number; r: number; b: number }[] {
+    const host = this.renderer.domElement.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>("[data-g-avoid]")]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ l: r.left - host.left, t: r.top - host.top, r: r.right - host.left, b: r.bottom - host.top }));
+  }
+
+  /** An edge target under the messenger or the sun control moves to the nearest free spot beside it, so it can still be pointed at and tapped. */
+  private clearOfBoxes(x: number, y: number, boxes: { l: number; t: number; r: number; b: number }[]): [number, number] {
+    const R = 26; // the 44 px hit circle plus a small gap
+    const w = this.size.w;
+    const h = this.size.h;
+    const inside = (px: number, py: number) => boxes.some((b) => px > b.l - R && px < b.r + R && py > b.t - R && py < b.b + R);
+    if (!inside(x, y)) return [x, y];
+    const free: [number, number][] = [];
+    for (const b of boxes) {
+      if (!(x > b.l - R && x < b.r + R && y > b.t - R && y < b.b + R)) continue;
+      free.push([b.l - R, y], [b.r + R, y], [x, b.t - R], [x, b.b + R]);
+    }
+    const ok = free
+      .map(([px, py]): [number, number] => [THREE.MathUtils.clamp(px, R, w - R), THREE.MathUtils.clamp(py, R, h - R)])
+      .filter(([px, py]) => !inside(px, py));
+    if (!ok.length) return [x, y];
+    ok.sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y));
+    return ok[0];
+  }
+
   private updateAnchors() {
     const v = new THREE.Vector3();
     const w = this.size.w;
     const h = this.size.h;
+    let boxes: { l: number; t: number; r: number; b: number }[] | undefined;
     for (const { el, pos, clamp, edge } of this.anchors.values()) {
       v.copy(pos).project(this.camera);
       let off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2;
@@ -1213,10 +1243,12 @@ export class ShowroomScene {
       el.style.visibility = off ? "hidden" : "";
       if (off) continue;
       let x = ((v.x + 1) / 2) * w;
+      let y = ((1 - v.y) / 2) * h;
+      if (atEdge) [x, y] = this.clearOfBoxes(x, y, (boxes ??= this.avoidRects()));
       // A label centred on its point stays inside the screen.
       const half = clamp ? ((el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0) / 2 : 0;
       if (half) x = THREE.MathUtils.clamp(x, half + 8, Math.max(half + 8, w - half - 8));
-      el.style.transform = `translate3d(${x}px, ${((1 - v.y) / 2) * h}px, 0)`;
+      el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
   }
 

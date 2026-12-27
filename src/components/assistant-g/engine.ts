@@ -99,7 +99,20 @@ export type Ctx = {
 
 export const questionLang = (q: string): Lang | null => (/[Ⴀ-ჿ]/.test(q) ? "ka" : /[a-z]/i.test(q) ? "en" : null);
 const norm = (q: string) => ` ${q.toLowerCase().replace(/[?!.,;:«»„“"()]/g, " ").replace(/\s+/g, " ")} `;
-const has = (q: string, stems: string[]) => stems.some((s) => (/^[a-z]{1,3}$/.test(s) ? new RegExp(`\\b${s}\\b`).test(q) : q.includes(s)));
+/** Whole-word reading (the name step): "Homer" is not "home", "Ricardo" is not "card", "ლარისა" is not "ლარი". */
+let wholeWords = false;
+const EN_END = /^(?:s|es|'s|d|ed|ing|ment|ments|ion|ions|ity|ities|able)?$/;
+const KA_END = /^(?:ი|ის|ს|ში|ით|ად|ზე|თან|მდე|თვის|ისთვის|ები|ებს|ების|ებში|ებით|ებზე|ებად|ებთან|ა|ო|ე|ეთ|ია|იის|იაში|ება|ებას|ების|ული)?$/;
+const wordHas = (q: string, s: string) => {
+  // Phrases and symbols ("how much", " car ", "$") keep their plain reading.
+  if (!/^[\p{L}']+$/u.test(s)) return q.includes(s);
+  const end = /[Ⴀ-ჿ]/.test(s) ? KA_END : EN_END;
+  // A short Georgian stem takes only a case ending: "ლარი", "ლარში", but not the name "ლარა".
+  const ok = (rest: string) => end.test(rest) && !(end === KA_END && s.length <= 3 && /^[აოე]$/.test(rest));
+  return q.trim().split(" ").some((w) => w.startsWith(s) && ok(w.slice(s.length)));
+};
+const has = (q: string, stems: string[]) =>
+  stems.some((s) => (wholeWords ? wordHas(q, s) : /^[a-z]{1,3}$/.test(s) ? new RegExp(`\\b${s}\\b`).test(q) : q.includes(s)));
 
 /* ---------------- chips ---------------- */
 
@@ -246,9 +259,10 @@ function bareBeds(q: string): number[] | undefined {
   return t in words ? [words[t]] : undefined;
 }
 
-/** A block the visitor rules out: "not Block 4", "except block 4", "მე-4 ბლოკის გარდა", "არა მე-4 ბლოკი". */
+/** A block the visitor rules out: "not Block 4", "except block 4", "anything but block 4", "block 4 no", "მე-4 ბლოკის გარდა", "არა მე-4 ბლოკი". */
 const NOT_BLOCK = [
-  /(?:not|except|excluding|apart from|other than|but not|no)\s+(?:in\s+)?(?:the\s+)?(?:block|building)\s*(?:#|№|n)?\s*(\d)/,
+  /(?:not|except|excluding|apart from|other than|but|no)\s+(?:in\s+)?(?:the\s+)?(?:block|building)\s*(?:#|№|n)?\s*(\d)/,
+  /(?:block|building)\s*(?:#|№|n)?\s*(\d)\s+(?:no|not|nope)\s*$/,
   /(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*\s+(?:გარდა|არა|არ მინდა)/,
   /(?:არა|გარდა)\s+(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*/,
 ];
@@ -705,7 +719,7 @@ export function reply(question: string, ctx: Ctx): Reply {
   }
 
   if (has(q, ["იპოთეკ", "mortgage", "tbc", "თიბისი"])) return { text: T.mortgage, chips: [C.call, C.visit] };
-  if (has(q, ["ფას", "ღირ", "განვადებ", "ფასდაკ", "ბიუჯეტ", "გადახდ", "იაფ", "ძვირ", "price", "cost", "how much", "cheap", "expensive", "instal", "discount", "budget", "afford", "$", "₾", "usd", "gel", "dollar", "ლარ", "დოლარ"]))
+  if (has(q, ["ფას", "ღირ", "განვადებ", "ფასდაკ", "ბიუჯეტ", "გადახდ", "იაფ", "ძვირ", "price", "cost", "how much", "cheap", "expensive", "instal", "installment", "instalment", "discount", "budget", "afford", "$", "₾", "usd", "gel", "dollar", "ლარ", "დოლარ"]))
     return { text: T.price, form: "call" };
   if (has(q, ["დამირეკ", "გადმომირეკ", "დამიკავშირდ", "call me", "call back", "ring me"])) return { text: L("Of course. Where and when shall we call you?", "რა თქმა უნდა. სად და როდის დაგირეკოთ?"), form: "call" };
   if (has(q, ["ვიზიტ", "შეხვედრ", "მოსვლ", "მოვიდე", "მოვალ", "გესტუმრ", "ნახვა შემიძლია", "ვნახო", "visit", "appointment", "come by", "come in", "can i come", "meet", "can i see", "see it in person", "see it today", "viewing"]))
@@ -854,6 +868,16 @@ export function reply(question: string, ctx: Ctx): Reply {
   if (has(q, ["გამარჯ", "სალამ", "hello", "hi", "hey", "good morning", "good afternoon"])) return { text: T.hello, chips: [C.projects, C.find, C.visit], offer: { type: "go", place: { level: "room" } } };
 
   return { text: T.unknown, form: "call" };
+}
+
+/** The same reply, but every keyword must be a whole word (with its usual ending). Used at the name step. */
+export function replyWholeWords(question: string, ctx: Ctx): Reply {
+  wholeWords = true;
+  try {
+    return reply(question, ctx);
+  } finally {
+    wholeWords = false;
+  }
 }
 
 export function placeOf(u: Unit): Place {
