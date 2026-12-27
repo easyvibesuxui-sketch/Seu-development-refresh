@@ -78,7 +78,14 @@ const NOT_A_NAME = new Set(
     "pet pets dog dogs cat cats balcony balconies terrace pool kindergarten garden brochure catalog catalogue penthouse duplex completion " +
     "map office later now not english georgian russian plan plans layout rent installment installments instalment instalments " +
     "აივანი აივნით ტერასა ბაღი ცხოველი ცხოველები ძაღლი კატა აუზი მოგვიანებით ახლა პენტჰაუსი დუპლექსი ბროშურა კატალოგი რუკა ოფისი " +
-    "ქართული ინგლისური რუსული გეგმა ნახაზი ქირა"
+    "ქართული ინგლისური რუსული გეგმა ნახაზი ქირა " +
+    // Everyday words typed instead of a name ("Payment", "Saturday", "Stop", "ხვალ").
+    "payment payments pricing sunlight sunshine view views companies thanx bank loan credit lift elevator heating security " +
+    "today tomorrow tonight weekend monday tuesday wednesday thursday friday saturday sunday stop end exit quit restart menu options " +
+    "cheers offer offers sale sales tour schedule whatsapp viber send list hmm hm " +
+    "ხვალ ზეგ დღეს საღამოს შაბათ-კვირა ორშაბათი სამშაბათი ოთხშაბათი ხუთშაბათი პარასკევი შაბათი კვირა შაბათს კვირას " +
+    "ბანკი სესხი კრედიტი ლიფტი გათბობა დაცვა გადახდა ხედი ზღვა კარგად კარგი ჰო გასვლა დასრულება მენიუ " +
+    "დარეკეთ დამირეკე ზარი აქცია აქციები ტური შოურუმი ვაიბერი ვოთსაპი დროებით"
   ).split(" "),
 );
 

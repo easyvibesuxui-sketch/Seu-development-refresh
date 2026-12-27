@@ -101,14 +101,23 @@ export const questionLang = (q: string): Lang | null => (/[Ⴀ-ჿ]/.test(q) ? "
 const norm = (q: string) => ` ${q.toLowerCase().replace(/[?!.,;:«»„“"()]/g, " ").replace(/\s+/g, " ")} `;
 /** Whole-word reading (the name step): "Homer" is not "home", "Ricardo" is not "card", "ლარისა" is not "ლარი". */
 let wholeWords = false;
-const EN_END = /^(?:s|es|'s|d|ed|ing|ment|ments|ion|ions|ity|ities|able)?$/;
+const EN_END = /^(?:s|es|'s|d|ed|ing|ment|ments|ion|ions|ity|ities|able|le|les|ility|ilities)?$/;
 const KA_END = /^(?:ი|ის|ს|ში|ით|ად|ზე|თან|მდე|თვის|ისთვის|ები|ებს|ების|ებში|ებით|ებზე|ებად|ებთან|ა|ო|ე|ეთ|ია|იის|იაში|ება|ებას|ების|ული)?$/;
+/** A 4-letter Georgian stem ("სკოლ") may also take its stem vowel before the ending: "სკოლასთან", "სკოლიდან". */
+const KA_END_4 = /^[აეიოუ]?(?:ი|ის|ს|ში|ით|ად|ზე|თან|სთან|დან|იდან|მდე|ამდე|თვის|სთვის|ისთვის|ები|ებს|ების|ებში|ებით|ებზე|ებად|ებთან|ებიდან|ა|ო|ე|თ|ეთ|ვთ|ია|იის|იაში|ება|ებას|ული)?$/;
 const wordHas = (q: string, s: string) => {
   // Phrases and symbols ("how much", " car ", "$") keep their plain reading.
   if (!/^[\p{L}']+$/u.test(s)) return q.includes(s);
-  const end = /[Ⴀ-ჿ]/.test(s) ? KA_END : EN_END;
-  // A short Georgian stem takes only a case ending: "ლარი", "ლარში", but not the name "ლარა".
-  const ok = (rest: string) => end.test(rest) && !(end === KA_END && s.length <= 3 && /^[აოე]$/.test(rest));
+  const ka = /[Ⴀ-ჿ]/.test(s);
+  const ok = (rest: string) => {
+    if (!ka) return EN_END.test(rest);
+    // A short Georgian stem takes only a case ending: "ლარი", "ლარში", but not the name "ლარა".
+    if (s.length <= 3) return KA_END.test(rest) && !/^[აოე]$/.test(rest);
+    if (s.length === 4) return KA_END_4.test(rest);
+    // A long Georgian stem is the word itself with any ending: "ფასდაკლებები", "იპოთეკას", "მეტროსთან", "დამირეკავთ",
+    // but not a surname built on it: "ბარათაშვილი", "მზიანიძე".
+    return !/(?:შვილ|ძე$|ძის$|ძეს$|ია$|ავა$|უა$|ანი$)/.test(rest);
+  };
   return q.trim().split(" ").some((w) => w.startsWith(s) && ok(w.slice(s.length)));
 };
 const has = (q: string, stems: string[]) =>
@@ -265,6 +274,7 @@ const NOT_BLOCK = [
   /(?:block|building)\s*(?:#|№|n)?\s*(\d)\s+(?:no|not|nope)\s*$/,
   /(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*\s+(?:გარდა|არა|არ მინდა)/,
   /(?:არა|გარდა)\s+(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*/,
+  /(?:ბლოკ|კორპუს)\S*\s*(?:#|№|n)?\s*(\d)\s+(?:გარდა|არა|არ მინდა)/,
 ];
 function notBlockIn(q: string): { rest: string; block?: string } {
   for (const re of NOT_BLOCK) {
@@ -861,7 +871,8 @@ export function reply(question: string, ctx: Ctx): Reply {
 
   // Projects by name.
   if (has(q, ["green", "გრინ", "იარდ"])) return goProject("green-yard");
-  if (has(q, ["ვასილ", "vasil"])) return goProject("vasilisko");
+  // "ვასილის", not "ვასილ": the name Vasili (ვასილი, Vasil) is not the project.
+  if (has(q, ["ვასილის", "vasilis"])) return goProject("vasilisko");
   if (has(q, ["ვარკეთ", "varket"])) return goProject("varketili");
   if (has(q, ["პროექტ", "მაკეტ", "project", "model", "showroom"])) return { text: T.projects, act: { type: "go", place: { level: "room" } }, gesture: "present", chips: [C.find, C.visit] };
   if (has(q, ["ბინ", "ყიდ", "შეძენ", "იყიდება", "apartment", "flat", "buy", "for sale", "home"]) || wantSearch) return { text: T.askBeds, chips: bedChips(), awaiting: "bedrooms", wish: {} };
