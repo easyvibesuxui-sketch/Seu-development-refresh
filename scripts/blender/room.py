@@ -354,7 +354,8 @@ def cull(ob, name):
 
 
 if "bake" in A:
-    groups = [("floor", 4096, 64), ("shell", 4096, 40), ("furniture", 2048, 64), ("outside", 512, 12)]
+    big = int(os.environ.get("ROOM_BAKE_BIG", "4096"))  # 2048 bakes ~4x faster on the 4-CPU server
+    groups = [("floor", big, 64), ("shell", big, 40), ("furniture", 2048, 64), ("outside", 512, 12)]
     only = [g for g in groups if g[0] in A] or groups
     obs, paths = {}, {}
     for name, size, samples in only:
