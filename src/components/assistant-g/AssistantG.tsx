@@ -55,7 +55,7 @@ const UI = {
   title: L("SEU Development showroom", "SEU Development-ის შოურუმი"),
   sceneLabel: L("The showroom with the project models", "შოურუმი პროექტების მაკეტებით"),
   night: L("Evening", "საღამო"),
-  dawn: L("Before sunrise", "მზის ამოსვლამდე"),
+  dawn: L("Before sunrise", "გათენებამდე"),
 };
 
 /** Georgian has no capital letters: only Latin and Cyrillic names get one. */
@@ -881,7 +881,7 @@ export default function AssistantG() {
   const flat = gl === false;
 
   return (
-    <main className={`${s.root} ${mobile ? s.mobile : ""} ${flat ? s.flatRoot : ""}`} lang={lang} data-cursor="native" style={{ "--phone-w": `${phoneW}px`, "--sheet-h": `${sheetPx}px` } as CSSProperties}>
+    <main className={`${s.root} ${mobile ? s.mobile : ""} ${lang === "ka" ? s.ka : ""} ${flat ? s.flatRoot : ""}`} lang={lang} data-cursor="native" style={{ "--phone-w": `${phoneW}px`, "--sheet-h": `${sheetPx}px` } as CSSProperties}>
       <h1 className={s.sr}>{tr(UI.title, lang)}</h1>
       <div className={s.stage} aria-hidden={flat}>
         <canvas ref={canvasRef} className={s.canvas} aria-label={tr(UI.sceneLabel, lang)} role="img" />

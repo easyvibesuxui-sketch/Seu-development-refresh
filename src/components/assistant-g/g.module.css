@@ -130,6 +130,16 @@
   font-weight: inherit;
 }
 /* On a phone the apartment tags stack (number over status) so neighbours don't overlap. */
+/* Georgian status words are long, so desktop KA tags stack and step apart too (R3). */
+.ka .hitUnit > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+.ka .unitSep {
+  display: none;
+}
 .mobile .hitUnit > span {
   display: flex;
   flex-direction: column;
@@ -146,10 +156,12 @@
   display: none;
 }
 /* Neighbouring tags step out of each other's way on a phone (see tagShift). */
-.mobile .hitUnit.tagUp > span {
+.mobile .hitUnit.tagUp > span,
+.ka .hitUnit.tagUp > span {
   transform: translate(-50%, calc(-150% - 3px));
 }
-.mobile .hitUnit.tagDown > span {
+.mobile .hitUnit.tagDown > span,
+.ka .hitUnit.tagDown > span {
   transform: translate(-50%, calc(50% + 3px));
 }
 
@@ -378,7 +390,9 @@
   position: absolute;
   left: 20px;
   bottom: 20px;
-  width: 330px;
+  width: max-content;
+  min-width: 330px;
+  max-width: calc(100% - 40px);
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -394,7 +408,11 @@
   gap: 10px;
   font-size: 14px;
 }
+.sunRow > strong {
+  white-space: nowrap;
+}
 .sunTime {
+  white-space: nowrap;
   margin-left: auto;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -1132,6 +1150,8 @@
   left: 8px;
   right: 8px;
   width: auto;
+  min-width: 0;
+  max-width: none;
   bottom: calc(var(--sheet-h) + 8px);
   padding: 6px 10px;
   /* Two lines on a phone: play, slider and time, then the seasons. */
