@@ -1,0 +1,176 @@
+/*
+ * Assistant G with Blender-made 3D assets (/assistant-g-blender/): the same showroom, camera,
+ * picking, floors, sun and Mariam behaviour as G, but the room (light baked in Blender), the three
+ * project models (ambient occlusion baked), the flat furniture and Mariam (a rigged clay figurine
+ * with hand-keyed clips and lip-sync) come from glTF files made by scripts/blender/*.py.
+ * Floors, flats and sizes stay generated from the plan data, so every size is still exact.
+ * Until a file arrives (or if it fails) the code-drawn piece stays in place.
+ */
+
+import * as THREE from "three";
+import { PROJECTS, TABLE_H, type ProjectId, type Unit, type unitPlan } from "@/components/assistant-g/data";
+import { ShowroomScene as DrawnScene, type SceneEvents } from "@/components/assistant-g/scene";
+import type { Mariam } from "@/components/assistant-g/mariam";
+import { ClayMariam } from "./mariam";
+import { loadAsset } from "./assets";
+
+export { webglAvailable } from "@/components/assistant-g/scene";
+export type { Target, TargetKind, SceneEvents } from "@/components/assistant-g/scene";
+
+type Plan = { u: Unit; p: ReturnType<typeof unitPlan> };
+
+export class ShowroomScene extends DrawnScene {
+  private furniture = new Map<string, THREE.Mesh>();
+  private drawnRoom: THREE.Object3D | null = null;
+
+  constructor(canvas: HTMLCanvasElement, ev: SceneEvents, opts: { reduced: boolean; mobile: boolean }) {
+    super(canvas, ev, opts);
+    this.loadRoom();
+    this.loadModels();
+    loadAsset("furniture")
+      .then((g) => {
+        g.scene.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.castShadow = true;
+            o.receiveShadow = true;
+            this.furniture.set(o.name, o);
+          }
+        });
+      })
+      .catch(() => {});
+  }
+
+  protected makeMariam(): Mariam {
+    return new ClayMariam();
+  }
+
+  protected buildRoom() {
+    super.buildRoom();
+    // The drawn room is the last thing buildRoom adds; it stays until the baked room arrives.
+    this.drawnRoom = this.scene.children[this.scene.children.length - 1];
+  }
+
+  private loadRoom() {
+    loadAsset("room")
+      .then((g) => {
+        const room = g.scene;
+        const doors: THREE.Mesh[] = [];
+        const glass = new THREE.MeshStandardMaterial({ color: "#cfe0e8", roughness: 0.05, transparent: true, opacity: 0.35 });
+        const rails: THREE.Object3D[] = [];
+        room.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          if (/^door_[lr]$/.test(o.name)) {
+            o.material = glass;
+            doors.push(o);
+          } else if (/^door_[lr]_rail/.test(o.name)) rails.push(o);
+          else {
+            // Light is baked into the texture: shown as it is, no lights or tone mapping on top.
+            const map = (o.material as THREE.MeshStandardMaterial).map;
+            o.material = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+          }
+        });
+        doors.sort((a) => (a.name === "door_l" ? -1 : 1));
+        for (const r of rails) doors.find((d) => r.name.startsWith(d.name))?.attach(r);
+        // The doors keep whatever the intro has done with the drawn ones.
+        doors.forEach((d, i) => (d.position.x = this.doors[i]?.position.x ?? d.position.x));
+        // Shadows of Mariam and the models still fall on the baked floor and tables.
+        const catcher = (w: number, d: number, x: number, y: number, z: number) => {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.ShadowMaterial({ opacity: 0.2 }));
+          m.rotation.x = -Math.PI / 2;
+          m.position.set(x, y, z);
+          m.receiveShadow = true;
+          room.add(m);
+        };
+        catcher(18, 12.2, 0, 0.003, 0.9);
+        for (const p of PROJECTS) catcher(p.table.w, p.table.d, p.table.x, TABLE_H + 0.002, p.table.z);
+        if (this.drawnRoom) this.scene.remove(this.drawnRoom);
+        this.scene.add(room);
+        this.doors = doors;
+      })
+      .catch(() => {});
+  }
+
+  private loadModels() {
+    for (const id of ["green-yard", "vasilisko", "varketili"] as ProjectId[]) {
+      loadAsset(id)
+        .then((g) => {
+          const m = this.models.get(id);
+          if (!m) return;
+          const group = m.group;
+          const lamps: THREE.Mesh[] = [];
+          g.scene.traverse((o) => {
+            if (!(o instanceof THREE.Mesh)) return;
+            o.castShadow = true;
+            o.receiveShadow = true;
+            if (o.name.endsWith("_lamps")) {
+              o.material = this.lampMat;
+              lamps.push(o);
+            }
+          });
+          if (id === "varketili") {
+            // Keep the generated blocks and the search highlights, swap the site around them.
+            const site = group.children[0] as THREE.Group;
+            const keep = new Set<THREE.Object3D>([this.markers, ...[...this.blocks.values()].map((b) => b.group)]);
+            for (const c of [...site.children]) if (!keep.has(c)) site.remove(c);
+          } else group.clear();
+          this.lamps = this.lamps.filter((l) => l.parent && !isInside(l, group));
+          this.lamps.push(...lamps);
+          group.add(g.scene);
+        })
+        .catch(() => {});
+    }
+  }
+
+  /** Blender furniture, fitted into each room of the open floor. */
+  protected furnish(g: THREE.Group, plans: Plan[]) {
+    if (!this.furniture.size) return super.furnish(g, plans);
+    for (const { u, p } of plans) {
+      for (const room of p.rooms) {
+        const r = room.rect;
+        const w = r.x1 - r.x0;
+        const d = r.z1 - r.z0;
+        const cx = (r.x0 + r.x1) / 2;
+        const cz = (r.z0 + r.z1) / 2;
+        const north = u.facing === "N";
+        const inner = north ? r.z1 : r.z0; // wall away from the facade
+        const dir = north ? -1 : 1; // towards the facade
+        const rot = north ? Math.PI : 0; // pieces' backs go to the inner wall
+        /** Places a piece: its back against the inner wall when z is null, else centred at z. */
+        const put = (name: string, x: number, z: number | null, ry: number, maxW: number, maxD: number, stretchX = false) => {
+          const src = this.furniture.get(name);
+          if (!src) return;
+          if (!src.geometry.boundingBox) src.geometry.computeBoundingBox();
+          const bb = src.geometry.boundingBox!;
+          const size = bb.getSize(new THREE.Vector3());
+          const turned = Math.abs(Math.sin(ry)) > 0.5;
+          const k = Math.max(0.3, Math.min(1, maxW / (turned ? size.z : size.x), maxD / (turned ? size.x : size.z)));
+          const o = src.clone();
+          o.rotation.set(0, ry, 0);
+          o.scale.setScalar(k);
+          if (stretchX) o.scale.x = THREE.MathUtils.clamp(maxW / size.x, 0.4, 1.6);
+          o.position.set(x, 0, z ?? inner + dir * (k * -bb.min.z + 0.06));
+          g.add(o);
+        };
+        if (room.kind === "bedroom") put("bed", cx, null, rot, w - 0.2, d - 0.6);
+        else if (room.kind === "living") {
+          put("sofa", cx, null, rot, Math.min(2.2, w - 0.6), 1);
+          put("coffee", cx, inner + dir * 1.75, rot, w - 0.6, 1.8);
+          if (w > 3.4) put("armchair", r.x0 + 0.6, inner + dir * 2.4, rot + (north ? -1 : 1) * Math.PI * 0.35, 0.9, 0.9);
+          put("plant", r.x1 - 0.35, inner + dir * 0.35, 0, 0.5, 0.5);
+        } else if (room.kind === "kitchen") {
+          put("kitchen", cx, null, rot, w - 0.2, 0.7, true);
+          if (d > 2.6) put("dining", cx, cz + dir * 0.6, rot, w - 0.4, d - 1.8);
+        } else if (room.kind === "bathroom") {
+          put("bath", r.x0 + 0.42, cz, Math.PI / 2, d - 0.3, w * 0.55);
+          if (w > 1.3) put("basin", r.x1 - 0.3, cz, -Math.PI / 2, 0.8, 0.5);
+        } else if (room.kind === "wc") put("wc", cx, null, rot, w - 0.2, 0.8);
+        else if (room.kind === "storage") put("wardrobe", cx, null, rot, w - 0.2, 0.7, true);
+      }
+    }
+  }
+}
+
+function isInside(o: THREE.Object3D, root: THREE.Object3D) {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === root) return true;
+  return false;
+}

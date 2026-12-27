@@ -68,55 +68,55 @@ export class ShowroomScene {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(45, 1, 0.01, 200);
-  mariam = new Mariam();
+  mariam: Mariam = this.makeMariam();
   anchors = new Map<string, { el: HTMLElement; pos: THREE.Vector3; always?: boolean }>();
 
-  private canvas: HTMLCanvasElement;
-  private ev: SceneEvents;
-  private raf = 0;
-  private clock = new THREE.Timer();
-  private hemi: THREE.HemisphereLight;
-  private sun: THREE.DirectionalLight;
-  private fill: THREE.DirectionalLight;
-  private models = new Map<ProjectId, { group: THREE.Group; hit: THREE.Mesh; box: THREE.Box3; outline: THREE.LineSegments; top: THREE.Vector3 }>();
-  private blocks = new Map<string, BlockParts>();
-  private varketili!: THREE.Group;
-  private detail: THREE.Group | null = null;
-  private detailKey = "";
-  private unitTiles = new Map<string, THREE.Mesh>();
-  private markers = new THREE.Group();
-  private lamps: THREE.Mesh[] = [];
-  private lampMat = new THREE.MeshStandardMaterial({ color: "#f4efe6", emissive: new THREE.Color("#ffd27a"), emissiveIntensity: 0 });
-  private litMat = new THREE.MeshStandardMaterial({ color: "#6d7680", roughness: 0.3, emissive: new THREE.Color("#ffcf7a"), emissiveIntensity: 0 });
-  private hiMat = new THREE.MeshStandardMaterial({ color: "#d9f3e2", roughness: 0.6, emissive: ACCENT, emissiveIntensity: 0.28 });
-  private markerMat = new THREE.MeshStandardMaterial({ color: "#2ecc71", emissive: ACCENT, emissiveIntensity: 0.8, transparent: true, opacity: 0.85 });
-  private doors: THREE.Mesh[] = [];
+  protected canvas: HTMLCanvasElement;
+  protected ev: SceneEvents;
+  protected raf = 0;
+  protected clock = new THREE.Timer();
+  protected hemi: THREE.HemisphereLight;
+  protected sun: THREE.DirectionalLight;
+  protected fill: THREE.DirectionalLight;
+  protected models = new Map<ProjectId, { group: THREE.Group; hit: THREE.Mesh; box: THREE.Box3; outline: THREE.LineSegments; top: THREE.Vector3 }>();
+  protected blocks = new Map<string, BlockParts>();
+  protected varketili!: THREE.Group;
+  protected detail: THREE.Group | null = null;
+  protected detailKey = "";
+  protected unitTiles = new Map<string, THREE.Mesh>();
+  protected markers = new THREE.Group();
+  protected lamps: THREE.Mesh[] = [];
+  protected lampMat = new THREE.MeshStandardMaterial({ color: "#f4efe6", emissive: new THREE.Color("#ffd27a"), emissiveIntensity: 0 });
+  protected litMat = new THREE.MeshStandardMaterial({ color: "#6d7680", roughness: 0.3, emissive: new THREE.Color("#ffcf7a"), emissiveIntensity: 0 });
+  protected hiMat = new THREE.MeshStandardMaterial({ color: "#d9f3e2", roughness: 0.6, emissive: ACCENT, emissiveIntensity: 0.28 });
+  protected markerMat = new THREE.MeshStandardMaterial({ color: "#2ecc71", emissive: ACCENT, emissiveIntensity: 0.8, transparent: true, opacity: 0.85 });
+  protected doors: THREE.Mesh[] = [];
 
-  private place: Place = { level: "room" };
-  private view: View = { target: new THREE.Vector3(), dist: 5, az: 0, el: 0.3 };
+  protected place: Place = { level: "room" };
+  protected view: View = { target: new THREE.Vector3(), dist: 5, az: 0, el: 0.3 };
   /** Lens: the room view widens it on narrow screens so all three models fit without leaving the room. */
-  private fovNow = 45;
-  private roomFov = 45;
-  private glide: { from: View; to: View; t: number; len: number } | null = null;
-  private user = { az: 0, el: 0, zoom: 1 };
-  private parallax = { x: 0, y: 0, tx: 0, ty: 0 };
-  private insets = { right: 0, bottom: 0, top: 0 };
-  private size = { w: 1, h: 1 };
-  private hovered: Target | null = null;
-  private hoverMeshes: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[] }[] = [];
-  private highlight: string[] = [];
-  private lift = { block: "", floor: 0, k: 0, target: 0 };
-  private sunState = { az: 200, alt: 45, active: false };
-  private nightK = 0;
-  private intro: { t: number; len: number; done: () => void } | null = null;
-  private atDoor = false;
-  private reduced = false;
-  private raycaster = new THREE.Raycaster();
-  private pointer = { x: 0, y: 0, down: false, sx: 0, sy: 0, moved: false, id: -1 };
-  private pinch: { d: number; zoom: number } | null = null;
-  private touches = new Map<number, { x: number; y: number }>();
-  private needsHover = false;
-  private disposed = false;
+  protected fovNow = 45;
+  protected roomFov = 45;
+  protected glide: { from: View; to: View; t: number; len: number } | null = null;
+  protected user = { az: 0, el: 0, zoom: 1 };
+  protected parallax = { x: 0, y: 0, tx: 0, ty: 0 };
+  protected insets = { right: 0, bottom: 0, top: 0 };
+  protected size = { w: 1, h: 1 };
+  protected hovered: Target | null = null;
+  protected hoverMeshes: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[] }[] = [];
+  protected highlight: string[] = [];
+  protected lift = { block: "", floor: 0, k: 0, target: 0 };
+  protected sunState = { az: 200, alt: 45, active: false };
+  protected nightK = 0;
+  protected intro: { t: number; len: number; done: () => void } | null = null;
+  protected atDoor = false;
+  protected reduced = false;
+  protected raycaster = new THREE.Raycaster();
+  protected pointer = { x: 0, y: 0, down: false, sx: 0, sy: 0, moved: false, id: -1 };
+  protected pinch: { d: number; zoom: number } | null = null;
+  protected touches = new Map<number, { x: number; y: number }>();
+  protected needsHover = false;
+  protected disposed = false;
 
   constructor(canvas: HTMLCanvasElement, ev: SceneEvents, opts: { reduced: boolean; mobile: boolean }) {
     this.canvas = canvas;
@@ -158,11 +158,16 @@ export class ShowroomScene {
 
   /* ---------------- building ---------------- */
 
-  private mat(color: string, rough = 0.85) {
+  /** The figure; a variant of the scene can bring its own. */
+  protected makeMariam(): Mariam {
+    return new Mariam();
+  }
+
+  protected mat(color: string, rough = 0.85) {
     return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0 });
   }
 
-  private box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0, shadow = true) {
+  protected box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0, shadow = true) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
     m.castShadow = shadow;
@@ -170,7 +175,7 @@ export class ShowroomScene {
     return m;
   }
 
-  private buildRoom() {
+  protected buildRoom() {
     const room = new THREE.Group();
     const floorMat = this.mat("#dcd4c8", 0.9);
     const wallMat = this.mat("#f4f1eb", 0.95);
@@ -257,7 +262,7 @@ export class ShowroomScene {
     this.scene.add(room);
   }
 
-  private buildModels() {
+  protected buildModels() {
     const white = this.mat("#f5f2ec", 0.88);
     const base = this.mat("#e7e2da", 0.95);
     const green = this.mat("#b9c9b5", 0.95);
@@ -359,7 +364,7 @@ export class ShowroomScene {
     }
   }
 
-  private buildBlock(site: THREE.Group, b: (typeof BLOCKS)[number], white: THREE.Material, glass: THREE.Material) {
+  protected buildBlock(site: THREE.Group, b: (typeof BLOCKS)[number], white: THREE.Material, glass: THREE.Material) {
     const g = new THREE.Group();
     g.position.set(b.x, 1.2, b.z);
     site.add(g);
@@ -442,7 +447,7 @@ export class ShowroomScene {
     this.blocks.set(b.id, { group: g, floors, windows, lit, balconies, winFloor: wf, litFloor: lf, balFloor: bf, winMat: wm, litMat: lm, balMat: bm, roof, crane });
   }
 
-  private registerModel(id: ProjectId, g: THREE.Group) {
+  protected registerModel(id: ProjectId, g: THREE.Group) {
     g.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(g);
     const size = box.getSize(new THREE.Vector3());
@@ -459,7 +464,7 @@ export class ShowroomScene {
 
   /* ---------------- the open floor in detail ---------------- */
 
-  private buildDetail(blockId: string, floor: number) {
+  protected buildDetail(blockId: string, floor: number) {
     const key = `${blockId}-${floor}`;
     if (this.detailKey === key) return;
     this.clearDetail();
@@ -470,8 +475,6 @@ export class ShowroomScene {
     const white = this.mat("#f7f4ef", 0.9);
     const part = this.mat("#ebe6de", 0.9);
     const glassM = new THREE.MeshStandardMaterial({ color: "#d7e6ec", transparent: true, opacity: 0.3, roughness: 0.1 });
-    const furn = this.mat("#e2d6c4", 0.85);
-    const furnDark = this.mat("#c9b79f", 0.85);
     const caster = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     g.add(this.box(BLOCK_L, 0.25, BLOCK_D, white, 0, -0.125, 0));
     const units = unitsOn(blockId, floor);
@@ -539,7 +542,17 @@ export class ShowroomScene {
         m.receiveShadow = false;
         g.add(m);
       }
-    // Furniture blocks for every flat.
+    this.furnish(g, plans);
+    parts.group.add(g);
+    this.detail = g;
+    this.detailKey = key;
+    parts.floors[floor].visible = false;
+  }
+
+  /** Furniture blocks for every flat of the open floor (g is the floor's group). */
+  protected furnish(g: THREE.Group, plans: { u: Unit; p: ReturnType<typeof unitPlan> }[]) {
+    const furn = this.mat("#e2d6c4", 0.85);
+    const furnDark = this.mat("#c9b79f", 0.85);
     for (const { u, p } of plans) {
       for (const room of p.rooms) {
         const r = room.rect;
@@ -568,13 +581,9 @@ export class ShowroomScene {
         }
       }
     }
-    parts.group.add(g);
-    this.detail = g;
-    this.detailKey = key;
-    parts.floors[floor].visible = false;
   }
 
-  private clearDetail() {
+  protected clearDetail() {
     if (!this.detail) return;
     const [bid, f] = this.detailKey.split("-");
     const parts = this.blocks.get(bid);
@@ -589,7 +598,7 @@ export class ShowroomScene {
   }
 
   /** Floors above the open one lift away (k 0..1), windows and balconies with them. */
-  private applyLift() {
+  protected applyLift() {
     const { block, floor, k } = this.lift;
     for (const [id, parts] of this.blocks) {
       const on = id === block && k > 0.001;
@@ -633,7 +642,7 @@ export class ShowroomScene {
     this.applyPlace(instant || this.reduced);
   }
 
-  private focusBox(): THREE.Box3 {
+  protected focusBox(): THREE.Box3 {
     const p = this.place;
     const box = new THREE.Box3();
     if (p.level === "room") {
@@ -662,7 +671,7 @@ export class ShowroomScene {
     return local.applyMatrix4(parts.group.matrixWorld);
   }
 
-  private viewFor(): View {
+  protected viewFor(): View {
     const p = this.place;
     const box = this.focusBox();
     const c = box.getCenter(new THREE.Vector3());
@@ -695,15 +704,15 @@ export class ShowroomScene {
     return { target: c, dist, az, el };
   }
 
-  private baseFov() {
+  protected baseFov() {
     return this.size.w / this.size.h < 1 ? 60 : 45;
   }
 
-  private fovTarget() {
+  protected fovTarget() {
     return this.place.level === "room" && !this.atDoor ? this.roomFov : this.baseFov();
   }
 
-  private applyPlace(instant: boolean) {
+  protected applyPlace(instant: boolean) {
     const p = this.place;
     // The open floor and the lifting floors.
     if (p.level === "floor" || p.level === "unit") {
@@ -735,7 +744,7 @@ export class ShowroomScene {
     else if (this.glide) this.glide.to = this.viewFor();
   }
 
-  private poseCamera() {
+  protected poseCamera() {
     const v = this.view;
     const az = v.az + this.user.az + this.parallax.x;
     const el = THREE.MathUtils.clamp(v.el + this.user.el + this.parallax.y, 0.05, 1.45);
@@ -784,7 +793,7 @@ export class ShowroomScene {
     done?.();
   }
 
-  private stepIntro(dt: number) {
+  protected stepIntro(dt: number) {
     const it = this.intro!;
     it.t += dt;
     const k = it.t / it.len;
@@ -833,7 +842,7 @@ export class ShowroomScene {
     this.mariam.look(t ? t.pos : null);
   }
 
-  private blockTop(id: string) {
+  protected blockTop(id: string) {
     const parts = this.blocks.get(id);
     if (!parts) return undefined;
     const b = blockById(id)!;
@@ -890,7 +899,7 @@ export class ShowroomScene {
     this.ev.hover(t);
   }
 
-  private updateHoverMeshes(t: Target | null) {
+  protected updateHoverMeshes(t: Target | null) {
     for (const h of this.hoverMeshes) h.mesh.material = h.mat;
     this.hoverMeshes = [];
     for (const m of this.models.values()) (m.outline.material as THREE.LineBasicMaterial).opacity = 0;
@@ -935,7 +944,7 @@ export class ShowroomScene {
     this.sunState = { az, alt, active };
   }
 
-  private applySun(dt: number) {
+  protected applySun(dt: number) {
     const { active } = this.sunState;
     const az = active ? this.sunState.az : 205;
     const alt = active ? this.sunState.alt : 48;
@@ -970,7 +979,7 @@ export class ShowroomScene {
 
   /* ---------------- input ---------------- */
 
-  private bind() {
+  protected bind() {
     const c = this.canvas;
     c.addEventListener("pointermove", this.onMove);
     c.addEventListener("pointerdown", this.onDown);
@@ -982,7 +991,7 @@ export class ShowroomScene {
     document.addEventListener("visibilitychange", this.onVis);
   }
 
-  private onVis = () => {
+  protected onVis = () => {
     if (document.hidden) cancelAnimationFrame(this.raf);
     else {
       this.clock.update();
@@ -990,18 +999,18 @@ export class ShowroomScene {
     }
   };
 
-  private onTilt = (e: DeviceOrientationEvent) => {
+  protected onTilt = (e: DeviceOrientationEvent) => {
     if (e.gamma == null || e.beta == null || this.place.level !== "room") return;
     this.parallax.tx = THREE.MathUtils.clamp(-e.gamma / 400, -0.08, 0.08);
     this.parallax.ty = THREE.MathUtils.clamp((e.beta - 45) / 900, -0.04, 0.04);
   };
 
-  private ndc(e: { clientX: number; clientY: number }) {
+  protected ndc(e: { clientX: number; clientY: number }) {
     const r = this.canvas.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
   }
 
-  private onMove = (e: PointerEvent) => {
+  protected onMove = (e: PointerEvent) => {
     if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.touches.size === 2 && this.pinch) {
       const [a, b] = [...this.touches.values()];
@@ -1028,7 +1037,7 @@ export class ShowroomScene {
     if (e.pointerType === "mouse") this.needsHover = true;
   };
 
-  private onDown = (e: PointerEvent) => {
+  protected onDown = (e: PointerEvent) => {
     if (e.pointerType === "touch") {
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.touches.size === 2) {
@@ -1042,7 +1051,7 @@ export class ShowroomScene {
     this.pointer = { x: n.x, y: n.y, down: true, sx: e.clientX, sy: e.clientY, moved: false, id: e.pointerId };
   };
 
-  private onUp = (e: PointerEvent) => {
+  protected onUp = (e: PointerEvent) => {
     const wasPinch = this.touches.size === 2;
     this.touches.delete(e.pointerId);
     if (this.touches.size < 2) this.pinch = null;
@@ -1059,19 +1068,19 @@ export class ShowroomScene {
     if (t) this.ev.pick(t);
   };
 
-  private onLeave = () => {
+  protected onLeave = () => {
     this.parallax.tx = this.parallax.ty = 0;
     this.hoverTarget(null);
   };
 
-  private onWheel = (e: WheelEvent) => {
+  protected onWheel = (e: WheelEvent) => {
     if (this.intro || this.atDoor) return;
     e.preventDefault();
     this.zoomBy(this.user.zoom * Math.exp(e.deltaY * 0.0012), false);
   };
 
-  private zoomOutArmed = 0;
-  private zoomBy(z: number, pinch: boolean) {
+  protected zoomOutArmed = 0;
+  protected zoomBy(z: number, pinch: boolean) {
     const max = this.place.level === "room" ? 1.08 : 1.35;
     if (z > max - 0.001 && this.place.level !== "room" && !pinch) {
       // Pushing further out goes one step back.
@@ -1085,7 +1094,7 @@ export class ShowroomScene {
   }
 
   /** What is under the pointer at this level. */
-  private pick(x: number, y: number): Target | null {
+  protected pick(x: number, y: number): Target | null {
     this.raycaster.setFromCamera(new THREE.Vector2(x, y), this.camera);
     const p = this.place;
     const list: THREE.Object3D[] = [];
@@ -1127,7 +1136,7 @@ export class ShowroomScene {
 
   /* ---------------- the loop ---------------- */
 
-  private loop = () => {
+  protected loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
     this.clock.update();
@@ -1176,7 +1185,7 @@ export class ShowroomScene {
   };
 
   /** Zoomed in on a model, Mariam fades out while she stands between the camera and it. */
-  private keepMariamClear(dt: number) {
+  protected keepMariamClear(dt: number) {
     let want = 1;
     if (this.place.level !== "room" && !this.intro) {
       const rect = (box: THREE.Box3) => {
@@ -1205,7 +1214,7 @@ export class ShowroomScene {
     this.mariam.setAlpha(next);
   }
 
-  private updateAnchors() {
+  protected updateAnchors() {
     const v = new THREE.Vector3();
     const w = this.size.w;
     const h = this.size.h;

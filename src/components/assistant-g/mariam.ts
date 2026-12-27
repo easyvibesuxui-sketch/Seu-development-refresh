@@ -6,35 +6,37 @@
 
 import * as THREE from "three";
 
-type Gesture = "point" | "present" | "nod" | "wave" | null;
+export type Gesture = "point" | "present" | "nod" | "wave" | null;
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 
 export class Mariam {
   root = new THREE.Group();
-  private hips = new THREE.Group();
-  private torso = new THREE.Group();
-  private chest = new THREE.Group();
-  private head = new THREE.Group();
-  private mouth: THREE.Mesh;
-  private shoulder: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
-  private elbow: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
-  private thigh: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
-  private knee: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
+  protected hips = new THREE.Group();
+  protected torso = new THREE.Group();
+  protected chest = new THREE.Group();
+  protected head = new THREE.Group();
+  protected mouth: THREE.Mesh;
+  protected shoulder: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
+  protected elbow: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
+  protected thigh: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
+  protected knee: Record<"l" | "r", THREE.Group> = { l: new THREE.Group(), r: new THREE.Group() };
 
-  private t = 0;
-  private heading = 0;
-  private walkPath: { to: THREE.Vector3; face: THREE.Vector3 | null; done?: () => void } | null = null;
-  private phase = 0;
-  private walkAmt = 0;
-  private gesture: Gesture = null;
-  private gestureT = 0;
-  private gestureLen = 0;
-  private pointAt = new THREE.Vector3();
-  private lookTarget: THREE.Vector3 | null = null;
-  private faceTarget: THREE.Vector3 | null = null;
+  protected t = 0;
+  protected heading = 0;
+  protected walkPath: { to: THREE.Vector3; face: THREE.Vector3 | null; done?: () => void } | null = null;
+  protected phase = 0;
+  protected walkAmt = 0;
+  protected gesture: Gesture = null;
+  protected gestureT = 0;
+  protected gestureLen = 0;
+  protected pointAt = new THREE.Vector3();
+  protected lookTarget: THREE.Vector3 | null = null;
+  protected faceTarget: THREE.Vector3 | null = null;
   talking = false;
+  /** The audio element her voice plays in (used by figures that lip-sync). */
+  voice: HTMLAudioElement | null = null;
   still = false;
 
   constructor() {
@@ -170,7 +172,7 @@ export class Mariam {
     if (at) this.pointAt.copy(at);
   }
 
-  private mats: THREE.Material[] | null = null;
+  protected mats: THREE.Material[] | null = null;
   alpha = 1;
 
   /** Fades her in or out (0..1), e.g. when she would stand between the camera and a model. */
