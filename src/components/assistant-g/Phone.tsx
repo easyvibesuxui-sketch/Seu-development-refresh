@@ -45,6 +45,11 @@ type Props = {
   shortlist: string[];
   name: string;
   flat?: boolean;
+  /** Blender variant: the chip that steps one level back ("Back to Block 3"), pinned above the text field. */
+  back?: string;
+  onBack?: () => void;
+  /** Blender variant: the desktop phone wears the Kling-made frame instead of the CSS bezel. */
+  frame?: boolean;
   onSheet: (m: SheetMode) => void;
   onOpen: (open: boolean) => void;
   onSend: (text: string) => void;
@@ -154,8 +159,15 @@ export default function Phone(p: Props) {
     );
 
   const sheetNext: Record<SheetMode, SheetMode> = { peek: "half", half: "full", full: "half" };
+  const kframe = p.frame && !p.mobile && !p.flat;
   return (
-    <section className={`${s.phone} ${p.mobile ? s.sheet : ""} ${p.flat ? s.flat : ""}`} data-sheet={p.mobile ? p.sheet : undefined} aria-label={lang === "ka" ? "ჩატი მარიამთან" : "Chat with Mariam"}>
+    <section className={`${s.phone} ${p.mobile ? s.sheet : ""} ${p.flat ? s.flat : ""} ${kframe ? s.kframe : ""}`} data-sheet={p.mobile ? p.sheet : undefined} aria-label={lang === "ka" ? "ჩატი მარიამთან" : "Chat with Mariam"}>
+      {kframe && (
+        <>
+          <span className={s.kframeArt} style={{ borderImageSource: `url(${withBase("/assistant-g-blender/phone-frame.webp")})` }} aria-hidden />
+          <span className={s.kframeIsland} style={{ backgroundImage: `url(${withBase("/assistant-g-blender/phone-island.webp")})` }} aria-hidden />
+        </>
+      )}
       {p.mobile && (
         <div className={s.handleRow}>
           <button type="button" className={s.handle} onClick={() => p.onSheet(sheetNext[p.sheet])} aria-label={t(p.sheet === "full" ? UI.sheetDown : UI.sheetUp, lang)}>
@@ -241,6 +253,15 @@ export default function Phone(p: Props) {
           </li>
         )}
       </ol>
+
+      {p.back && p.onBack && (
+        <div className={s.backRow}>
+          <button type="button" className={`${s.chip} ${s.backChip}`} onClick={p.onBack}>
+            <span aria-hidden>‹ </span>
+            {p.back}
+          </button>
+        </div>
+      )}
 
       <form className={s.composer} onSubmit={submit}>
         <label htmlFor={inputId} className={s.sr}>

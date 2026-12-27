@@ -76,6 +76,27 @@ function voiceKey(text: string): string | null {
   return RECORDED.has(h) ? h : null;
 }
 
+/** Typed "go back" words (EN + KA) that step one level up in the Blender variant. */
+const BACK_WORDS = /^(?:(?:please\s+)?(?:go|take me|step)?\s*back(?:\s+please)?|უკან(?:\s+დაბრუნება)?|დაბრუნება|დამაბრუნე|უკან\s+დამაბრუნე|უკან\s+გადი|დაბრუნდი|უკან\s+წადი)[.!]*$/i;
+
+/** One level up from a place, with the chat chip that names it ("Back to Block 3" / "ბლოკ 3-ზე დაბრუნება"). */
+function parentOf(p: Place): { place: Place; label: Line } | null {
+  if (p.level === "unit" && p.block && p.floor) {
+    const f = p.floor;
+    return { place: { level: "floor", project: "varketili", block: p.block, floor: f }, label: L(`Back to floor ${f}`, `${f === 1 ? "პირველ" : `მე-${f}`} სართულზე დაბრუნება`) };
+  }
+  if (p.level === "floor" && p.block) {
+    const n = p.block.slice(1);
+    return { place: { level: "block", project: "varketili", block: p.block }, label: L(`Back to Block ${n}`, `ბლოკ ${n}-ზე დაბრუნება`) };
+  }
+  if (p.level === "block") {
+    const name = projectById("varketili")!.name;
+    return { place: { level: "project", project: "varketili" }, label: L(`Back to ${name.en}`, `${name.ka.replace(/ი$/, "")}ზე დაბრუნება`) };
+  }
+  if (p.level === "project") return { place: { level: "room" }, label: L("Back to the projects", "პროექტებთან დაბრუნება") };
+  return null;
+}
+
 export default function AssistantG({ variant = "drawn" }: { variant?: GVariant } = {}) {
   const LANG_PATH = PATHS[variant];
   const path = usePathname();
@@ -311,12 +332,25 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   );
 
   const back = useCallback(() => {
-    const p = placeRef.current;
-    if (p.level === "unit") go({ level: "floor", project: "varketili", block: p.block, floor: p.floor }, "back");
-    else if (p.level === "floor") go({ level: "block", project: "varketili", block: p.block }, "back");
-    else if (p.level === "block") go({ level: "project", project: "varketili" }, "back");
-    else if (p.level === "project") go({ level: "room" }, "back");
+    const up = parentOf(placeRef.current);
+    if (up) go(up.place, "back");
   }, [go]);
+
+  /** Blender variant: going back lives in the chat (a back chip and typed "back"), not in the top bar. */
+  const chatBack = variant === "blender";
+  const backByChat = useCallback(
+    (l: Lang, mine: boolean) => {
+      const up = parentOf(placeRef.current);
+      if (mine) push({ from: "me", text: up ? up.label[l] : l === "ka" ? "უკან" : "Back", lang: l });
+      if (!up) {
+        mariam([{ text: l === "ka" ? "ახლა შოურუმში ვართ, სამივე პროექტის წინ. აირჩიეთ მაკეტი ან მკითხეთ, რაც გაინტერესებთ." : "We're in the room, in front of all three projects. Pick a model or ask me anything.", lang: l, chips: [CHIPS.find, CHIPS.projects] }]);
+        return;
+      }
+      go(up.place, "chat");
+      if (up.place.level === "room") mariam([{ text: TEXT.projects[l], lang: l, chips: [CHIPS.find, CHIPS.visit] }]);
+    },
+    [go, mariam, push],
+  );
 
   /* ---------------- answers ---------------- */
 
@@ -371,6 +405,10 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
     (text: string) => {
       const l = (/[Ⴀ-ჿ]/.test(text) ? "ka" : /[a-z]/i.test(text) ? "en" : langRef.current) as Lang;
       const c = ctx.current;
+      if (chatBack && BACK_WORDS.test(text.trim())) {
+        c.awaitingName = false;
+        return backByChat(l, false);
+      }
       // Her first question: the visitor's name.
       if (c.awaitingName) {
         c.awaitingName = false;
@@ -397,7 +435,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       const r = engineReply(text, { lang: l, name: nameRef.current, wish: c.wish, place: placeRef.current, shortlist: shortRef.current, lastResults: c.last, awaiting: c.awaiting, offer: c.offer });
       post(r, l);
     },
-    [mariam, post],
+    [mariam, post, chatBack, backByChat],
   );
 
   const send = useCallback(
@@ -523,8 +561,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
     const sc = sceneRef.current;
     if (!sc || !gl) return;
     const visiting = stage === "visit";
-    sc.setInsets({ right: visiting && open && !mobile ? phoneW + 40 : 0, bottom: visiting && mobile ? (sheet === "full" ? Math.round(vh * 0.48) : sheetPx) : 0, top: 64 });
-  }, [gl, open, mobile, sheet, sheetPx, phoneW, stage, vh]);
+    sc.setInsets({ right: visiting && open && !mobile ? phoneW + (chatBack ? 75 : 40) : 0, bottom: visiting && mobile ? (sheet === "full" ? Math.round(vh * 0.48) : sheetPx) : 0, top: 64 });
+  }, [gl, open, mobile, sheet, sheetPx, phoneW, stage, vh, chatBack]);
 
   /* ---------------- the sun ---------------- */
 
@@ -884,7 +922,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           <img className={s.logo} src={withBase("/brand/logo-wire-green.svg")} alt="" />
           <span>SEU Development</span>
         </span>
-        {visiting && (
+        {visiting && !chatBack && (
           <nav className={s.crumbs} aria-label={tr(UI.where, lang)}>
             <ol>
               {crumbs.map((c, i) => (
@@ -902,7 +940,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           </nav>
         )}
         <div className={s.topRight}>
-          {visiting && place.level !== "room" && (
+          {visiting && !chatBack && place.level !== "room" && (
             <button type="button" className={s.topBtn} onClick={() => go({ level: "room" }, "crumb")}>
               <span className={s.hideSm}>{tr(UI.toRoom, lang)}</span>
               <span className={s.showSm} aria-hidden>
@@ -1007,6 +1045,9 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           shortlist={shortlist}
           name={name}
           flat={flat}
+          back={chatBack && visiting && !typing ? parentOf(place)?.label[lang] : undefined}
+          onBack={() => backByChat(langRef.current, true)}
+          frame={chatBack}
           onSheet={setSheet}
           onOpen={(o) => (o ? openPhone() : setOpen(false))}
           onSend={send}
