@@ -8,6 +8,7 @@
  */
 
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { PROJECTS, TABLE_H, type ProjectId, type Unit, type unitPlan } from "@/components/assistant-g/data";
 import { ShowroomScene as DrawnScene, type SceneEvents } from "@/components/assistant-g/scene";
 import type { Mariam } from "@/components/assistant-g/mariam";
@@ -25,6 +26,12 @@ export class ShowroomScene extends DrawnScene {
 
   constructor(canvas: HTMLCanvasElement, ev: SceneEvents, opts: { reduced: boolean; mobile: boolean }) {
     super(canvas, ev, opts);
+    // Soft studio reflections on everything that is lit live (Mariam's skin and eyes, the models,
+    // the furniture); the baked room is unlit and does not take it.
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.35;
+    pm.dispose();
     this.loadRoom();
     this.loadModels();
     loadAsset("furniture")

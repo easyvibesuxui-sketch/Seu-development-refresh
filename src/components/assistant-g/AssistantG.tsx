@@ -14,6 +14,7 @@ import { usePathname } from "next/navigation";
 import { withBase } from "@/data/projects";
 import { LINES, freeLine, textVoiceId } from "@/data/assistant";
 import VOICE from "@/data/voice.json";
+import { VoiceQueue, voiceFiles } from "@/components/assistant-g-blender/voice";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
 import { langOf } from "@/lib/i18n";
 import { BLOCKS, OFFICE, PROJECTS, SITE, STATUS, VIEW, viewEn, blockById, bedroomsText, handoverText, handoverMid, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
@@ -265,17 +266,29 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
 
   /* ---------------- voice ---------------- */
 
-  const speak = useCallback((text: string, l: Lang) => {
-    const a = audioRef.current;
-    if (!a) return;
-    a.pause();
-    if (!voiceRef.current || l !== "ka") return;
-    const key = voiceKey(text);
-    if (!key) return;
-    // The greeting and "finished" recordings live in G's own folder; the rest are read from /assistant/.
-    a.src = withBase(`/${G_VOICE.has(key) ? "assistant-g" : "assistant"}/voice/${key}.mp3`);
-    a.play().catch(() => {});
-  }, []);
+  const voiceQueue = useRef<VoiceQueue | null>(null);
+  const speak = useCallback(
+    (text: string, l: Lang) => {
+      const a = audioRef.current;
+      if (!a) return;
+      voiceQueue.current?.stop();
+      a.pause();
+      if (!voiceRef.current) return;
+      const key = l === "ka" ? voiceKey(text) : null;
+      // Blender variant: every answer is spoken, sentence by sentence, in Georgian and English
+      // (G's recorded greeting stays as it is).
+      if (variant === "blender" && !(key && G_VOICE.has(key))) {
+        const files = voiceFiles(text, l);
+        if (files.length) (voiceQueue.current ??= new VoiceQueue(a)).play(files);
+        return;
+      }
+      if (!key) return;
+      // The greeting and "finished" recordings live in G's own folder; the rest are read from /assistant/.
+      a.src = withBase(`/${G_VOICE.has(key) ? "assistant-g" : "assistant"}/voice/${key}.mp3`);
+      a.play().catch(() => {});
+    },
+    [variant],
+  );
 
   const toggleVoice = () => {
     setVoiceOn((on) => {

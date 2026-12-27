@@ -1,6 +1,7 @@
 /*
- * Mariam for assistant G, Blender version: the rigged clay figurine from scripts/blender/mariam.py
- * with its hand-keyed clips (idle, walk, talk, point, present, nod, wave). The browser still decides
+ * Mariam for assistant G, Blender version: the realistic rigged woman from scripts/blender/mariam_real.py
+ * (AIL-342; MPFB base with CC0 MakeHuman assets, the clay figurine before it was scripts/blender/mariam.py)
+ * with hand-keyed clips (idle, walk, talk, point, present, nod, wave) and face shapes for the mouth and blinks. The browser still decides
  * where she walks and what she points at: the point clip lifts her arm and the arm is then aimed at
  * the model; her head turns towards what she looks at; her mouth follows the recorded voice with
  * the timing Rhubarb Lip Sync took from each file (lipsync.json). Until the figurine has loaded she
@@ -38,7 +39,9 @@ export class ClayMariam extends Mariam {
   private shot: THREE.AnimationAction | null = null;
   private shotEnding = false;
   private bones = new Map<string, THREE.Bone>();
-  private mouthMesh: THREE.Mesh | null = null;
+  private mouthMeshes: THREE.Mesh[] = [];
+  private blinkW = 0;
+  private nextBlink = 2.5;
   private mouthNow: [number, number, number] = [0, 0, 0];
   private lip: Record<string, Cue[]> = {};
   private talkW = 0;
@@ -58,7 +61,8 @@ export class ClayMariam extends Mariam {
             o.castShadow = true;
             o.receiveShadow = true;
             o.frustumCulled = false;
-            if (o.morphTargetDictionary && "open" in o.morphTargetDictionary) this.mouthMesh = o;
+            if (o.morphTargetDictionary && "open" in o.morphTargetDictionary) this.mouthMeshes.push(o);
+            o.material = realMaterial(o.material as THREE.MeshStandardMaterial);
           }
         });
         this.mixer = new THREE.AnimationMixer(fig);
@@ -204,8 +208,7 @@ export class ClayMariam extends Mariam {
 
   /** Mouth: Rhubarb cues for the playing file, or an easy loop if a line has none. */
   private lipSync(dt: number) {
-    const m = this.mouthMesh;
-    if (!m || !m.morphTargetInfluences || !m.morphTargetDictionary) return;
+    if (!this.mouthMeshes.length) return;
     let want: [number, number, number] = SHAPES.X;
     const a = this.voice;
     if (this.talking && a && !a.paused) {
@@ -229,17 +232,71 @@ export class ClayMariam extends Mariam {
       const o = Math.abs(Math.sin(this.t * 13) * Math.sin(this.t * 4.7));
       want = [o * 0.8, 0.15, 0];
     }
-    const d = m.morphTargetDictionary;
-    (["open", "wide", "round"] as const).forEach((n, i) => {
+    (["open", "wide", "round"] as const).forEach((_, i) => {
       this.mouthNow[i] = damp(this.mouthNow[i], want[i], 28, dt);
-      if (d[n] !== undefined) m.morphTargetInfluences![d[n]] = this.mouthNow[i];
     });
+    // Blinks every few seconds (the realistic figure has a "blink" shape; the clay one has none).
+    this.nextBlink -= dt;
+    if (this.nextBlink < 0) {
+      this.blinkW = 1;
+      this.nextBlink = 2.2 + Math.random() * 3.5;
+    }
+    this.blinkW = Math.max(0, this.blinkW - dt * 7);
+    const blink = Math.sin(this.blinkW * Math.PI);
+    for (const m of this.mouthMeshes) {
+      const d = m.morphTargetDictionary;
+      const inf = m.morphTargetInfluences;
+      if (!d || !inf) continue;
+      (["open", "wide", "round"] as const).forEach((n, i) => {
+        if (d[n] !== undefined) inf[d[n]] = this.mouthNow[i];
+      });
+      if (d.blink !== undefined) inf[d.blink] = blink;
+    }
   }
+}
+
+/**
+ * Realistic figure (scripts/blender/mariam_real.py): skin gets a soft red sheen where light grazes it
+ * (a cheap stand-in for light scattering under the skin), eyes a wet clear coat, hair cut-out alpha so
+ * its cards sort correctly. Other materials stay as exported.
+ */
+function realMaterial(m: THREE.MeshStandardMaterial): THREE.Material {
+  if (!m || !("name" in m)) return m;
+  if (m.name === "skin" || m.name === "eyes") {
+    const p = new THREE.MeshPhysicalMaterial();
+    THREE.MeshStandardMaterial.prototype.copy.call(p, m);
+    p.name = m.name;
+    if (m.name === "skin") {
+      p.roughness = 0.52;
+      p.sheen = 0.35;
+      p.sheenRoughness = 0.6;
+      p.sheenColor = new THREE.Color(1, 0.55, 0.45);
+      p.specularIntensity = 0.5;
+      p.normalScale = new THREE.Vector2(0.55, 0.55);
+    } else {
+      p.roughness = 0.25;
+      p.clearcoat = 1;
+      p.clearcoatRoughness = 0.04;
+    }
+    return p;
+  }
+  if (m.name === "hair") {
+    m.alphaTest = 0.45;
+    m.transparent = false;
+    m.depthWrite = true;
+    m.side = THREE.DoubleSide;
+  }
+  if (m.name === "brows" || m.name === "lashes") {
+    // Her fade switches transparency on and off, so cut-out alpha keeps them right when it is off.
+    m.alphaTest = 0.3;
+    m.side = THREE.DoubleSide;
+  }
+  return m;
 }
 
 /** "…/assistant/voice/t-abc.mp3" -> "assistant/t-abc". */
 function voiceKeyOf(src: string): string | null {
-  const m = /\/(assistant(?:-g)?)\/voice\/([^/?#]+)\.mp3/.exec(src);
+  const m = /\/(assistant(?:-g(?:-blender)?)?)\/voice\/([^/?#]+)\.mp3/.exec(src);
   return m ? `${m[1]}/${m[2]}` : null;
 }
 

@@ -141,7 +141,7 @@ const CARD_SKIP = ["credit card", "საკრედიტო"];
 const projectOf = (ctx: Ctx) => ctx.place.project;
 
 /** Early: before G's own price, mortgage and parking answers. */
-function early(q: string, ctx: Ctx): Reply | null {
+function early(q: string): Reply | null {
   if (has(q, ["იპოთეკ", "mortgage", "tbc", "თიბისი"])) return { text: K.mortgage, chips: [C.call, C.visit] };
   if (has(q, PRICE)) return { text: K.price, form: "call" };
   if (has(q, ["პარკინგ", "ავტოსადგომ", "გარაჟ", "parking", "garage", " car park"])) return { text: K.parking, chips: [C.call, C.visit] };
@@ -198,7 +198,7 @@ export function enableBlenderKnowledge(on: boolean) {
     on
       ? (stage, question, ctx) => {
           const q = norm(question);
-          return stage === "early" ? early(q, ctx) : stage === "mid" ? mid(q, ctx) : late();
+          return stage === "early" ? early(q) : stage === "mid" ? mid(q, ctx) : late();
         }
       : null,
   );
