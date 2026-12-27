@@ -828,7 +828,11 @@ export default function AssistantG() {
               >
                 {t.kind === "unit" && (
                   <span aria-hidden>
-                    {unitById(t.id)!.number} · {STATUS[unitById(t.id)!.status][lang]}
+                    {unitById(t.id)!.number}
+                    <i className={s.unitSt}>
+                      <b className={s.unitSep}> · </b>
+                      {STATUS[unitById(t.id)!.status][lang]}
+                    </i>
                   </span>
                 )}
               </button>
