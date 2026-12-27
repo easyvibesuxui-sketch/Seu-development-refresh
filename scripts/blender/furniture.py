@@ -15,7 +15,8 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OUT, SCRATCH, V, args, bake, box, camera, cylinder, denoise, export_glb, join, link, mat, preview, reset, unwrap
+from common import (OUT, SCRATCH, V, args, bake, box, camera, cylinder, denoise, export_glb, finish_geometry, join, link, mat,
+                    pbr, preview, reset, tex_summary, unwrap)
 
 A = args()
 sc = reset()
@@ -26,6 +27,21 @@ C = dict(
     steel=("#9ea3a8", 0.35), stone=("#d9d3ca", 0.5), dark=("#4a4642", 0.5), leaf=("#86a083", 0.85), glass=("#c9dbe3", 0.1),
 )
 M = {k: mat("f_" + k, c, r) for k, (c, r) in C.items()}
+# Step 1b (AIL-342): real wood, fabric and metal (image sets where present, procedural otherwise); the
+# bake keeps their colour detail (grain, weave) in the shared texture.
+M.update(
+    oak=pbr("f_oak", "wood", "#c09a6b", set_name="wood_desk", tile=0.9, value=1.15, rough=(0.35, 0.65), bump=0.06, coat=0.15),
+    oak_dark=pbr("f_oak_dark", "wood", "#8d6a48", rough=(0.4, 0.65), bump=0.08, coat=0.1),
+    fabric=pbr("f_fabric", "fabric", "#a3b1a4", set_name="fabric_chair", tile=0.45, tint="#c8d6c9", sat=0.5, rough=(0.9, 1.0), bump=0.03, sheen=0.6),
+    linen=pbr("f_linen", "fabric", "#e9e2d6", set_name="fabric_chair", tile=0.45, value=1.15, sat=0.6, rough=(0.9, 1.0), bump=0.03, sheen=0.5),
+    pillow=pbr("f_pillow", "fabric", "#f4efe7", rough=(0.9, 1.0), bump=0.02, sheen=0.4),
+    blanket=pbr("f_blanket", "fabric", "#c7b8a3", rough=(0.92, 1.0), bump=0.04, sheen=0.4),
+    white=pbr("f_white", "plain", "#f4f2ee", rough=(0.35, 0.45), bump=0.0),
+    ceramic=pbr("f_ceramic", "plain", "#fbfbfa", rough=(0.15, 0.25), bump=0.0),
+    # Metallic 0 here: the bake keeps only the diffuse colour, and full metal has none (would bake black).
+    steel=pbr("f_steel", "metal", "#b4b8bc", rough=(0.18, 0.38), metallic=0.0, bump=0.0),
+    stone=pbr("f_stone", "stone", "#d9d3ca", rough=(0.45, 0.6), bump=0.02),
+)
 
 pieces = {}  # name -> list of objects
 
@@ -138,6 +154,9 @@ for i in range(18):
 
 # ---------------- bake ----------------
 names = list(pieces)
+# Small bevels on sharp edges, weighted normals on the round pieces (step 1b).
+finish_geometry([o for n in names for o in pieces[n]], width=0.004)
+tex_summary()
 # Lay the pieces out apart so they don't shade each other, one material slot per piece.
 for i, n in enumerate(names):
     ob = join(pieces[n], n, loc=True)

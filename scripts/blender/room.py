@@ -12,8 +12,8 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (OUT, SCRATCH, V, args, bake, box, camera, cylinder, denoise, export_glb, hex_rgba, join,
-                    link, mat, preview, reset, save_display, sphere, unlit_with, unwrap)
+from common import (OUT, SCRATCH, V, args, bake, box, camera, cylinder, denoise, export_glb, finish_geometry, glass,
+                    join, link, mat, pbr, preview, reset, save_display, sphere, tex_summary, unlit_with, unwrap)
 
 A = args()
 sc = reset()
@@ -27,123 +27,39 @@ SILL, HEAD = 0.45, H - 0.5
 TABLE_H = 0.78
 TABLES = [(-2.35, -1.2, 1.15, 0.95), (0.0, -1.45, 1.75, 1.2), (2.35, -1.2, 1.15, 0.95)]
 
-coll = {k: bpy.data.collections.new(k) for k in ("floor", "shell", "furniture", "outside", "live")}
+coll = {k: bpy.data.collections.new(k) for k in ("floor", "shell", "furniture", "outside", "live", "glass")}
 for c in coll.values():
     sc.collection.children.link(c)
 
 # ---------------- materials ----------------
-wall = mat("wall", "#f3efe8", 0.92)
-ceil_m = mat("ceiling", "#f1efea", 0.95)
-frame = mat("frame", "#3e4246", 0.45)
-oak = mat("oak", "#b98d5f", 0.55)
-oak_dark = mat("oak_dark", "#8c6844", 0.6)
-plinth = mat("plinth", "#f4f1ec", 0.75)
-stone = mat("stone", "#e6e0d6", 0.85)
-fabric = mat("fabric", "#9aa79b", 0.95)
-fabric2 = mat("fabric2", "#d9cfc0", 0.95)
-rug_m = mat("rug", "#cfc6b7", 1.0)
+# Step 1b (AIL-342): PBR image sets first (TEXTURE_ROOT, else the CC0 Poly Haven scans), procedural
+# nodes for anything missing. Roughness ranges, coat, sheen and AO follow the owner's photoreal spec.
+tiles = pbr("floor_oak", "floor", "#b98d5f", set_name="oak_floor", tile=1.7, tint="#fff6ea", value=1.8, sat=0.72,
+            normal=0.35, rough=(0.25, 0.6), bump=0.06, ao=0.15, coat=0.05)
+wall = pbr("wall_plaster", "plaster", "#f3efe8", set_name="concrete_wall", tile=2.4, tint="#fff8ee", value=2.0, sat=0.1,
+           normal=0.15, rough=(0.85, 0.92), bump=0.015, ao=0.3)
+ceil_m = pbr("ceiling", "plaster", "#f1efea", rough=(0.88, 0.95), bump=0.01, ao=0.25)
+frame = pbr("frame", "metal", "#3e4246", rough=(0.3, 0.45), metallic=0.7, bump=0.0)
+oak = pbr("oak_veneer", "wood", "#b98d5f", set_name="wood_desk", tile=0.9, value=1.1, sat=0.95, normal=0.3,
+          rough=(0.35, 0.65), bump=0.06, coat=0.15)
+oak_dark = pbr("oak_dark", "wood", "#8c6844", rough=(0.4, 0.65), bump=0.08, coat=0.1)
+plinth = pbr("plinth", "plain", "#f4f1ec", rough=(0.6, 0.75), bump=0.01, ao=0.15)
+stone = pbr("stone", "stone", "#e6e0d6", rough=(0.45, 0.7), bump=0.02)
+fabric = pbr("fabric", "fabric", "#9aa79b", set_name="fabric_chair", tile=0.45, tint="#c2d3c3", sat=0.5,
+             normal=0.6, rough=(0.9, 1.0), bump=0.03, sheen=0.6)
+fabric2 = pbr("fabric2", "fabric", "#d9cfc0", set_name="fabric_chair", tile=0.45, tint="#ffffff", sat=0.8,
+              normal=0.6, rough=(0.9, 1.0), bump=0.03, sheen=0.5)
+rug_m = pbr("rug", "fabric", "#cfc6b7", rough=(0.92, 1.0), bump=0.05, sheen=0.4)
 leaf = mat("leaf", "#7f9a7c", 0.8)
 leaf2 = mat("leaf2", "#6c8a6c", 0.8)
-pot_m = mat("pot", "#d8d0c4", 0.85)
+pot_m = pbr("pot", "stone", "#d8d0c4", rough=(0.7, 0.85), bump=0.02)
 light_m = mat("light", "#ffffff", 0.5, emit="#fff7ea", emit_strength=9.0)
-skirt = mat("skirting", "#e7e2da", 0.8)
-metal = mat("metal", "#2f3236", 0.35, metallic=0.6)
-paving = mat("paving", "#cfc9bf", 0.95)
-
-
-def floor_material():
-    """Large pale stone tiles (60 x 120 cm) with fine joints, a little variation per tile."""
-    m = bpy.data.materials.new("floor_tiles")
-    m.use_nodes = True
-    nt = m.node_tree
-    p = nt.nodes["Principled BSDF"]
-    p.inputs["Roughness"].default_value = 0.55
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (1 / 1.2, 1 / 0.6, 1)
-    br = nt.nodes.new("ShaderNodeTexBrick")
-    br.offset = 0.5
-    br.inputs["Scale"].default_value = 1.0
-    br.inputs["Mortar Size"].default_value = 0.004
-    br.inputs["Mortar Smooth"].default_value = 0.3
-    br.inputs["Brick Width"].default_value = 1.0
-    br.inputs["Row Height"].default_value = 1.0
-    br.inputs["Color1"].default_value = (0.60, 0.56, 0.50, 1)
-    br.inputs["Color2"].default_value = (0.565, 0.53, 0.475, 1)
-    br.inputs["Mortar"].default_value = (0.42, 0.40, 0.37, 1)
-    nz = nt.nodes.new("ShaderNodeTexNoise")
-    nz.inputs["Scale"].default_value = 3.0
-    nz.inputs["Detail"].default_value = 6.0
-    mix = nt.nodes.new("ShaderNodeMix")
-    mix.data_type = "RGBA"
-    mix.blend_type = "MULTIPLY"
-    mix.inputs["Factor"].default_value = 0.12
-    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-    nt.links.new(mp.outputs["Vector"], br.inputs["Vector"])
-    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
-    nt.links.new(br.outputs["Color"], mix.inputs["A"])
-    nt.links.new(nz.outputs["Color"], mix.inputs["B"])
-    nt.links.new(mix.outputs["Result"], p.inputs["Base Color"])
-    return m
-
-
-# Real surfaces (AIL-342): CC0 scans from Poly Haven (polyhaven.com, CC0), box-projected in object space
-# so the bake atlas UVs don't matter. Downloads live in PH (fetch: api.polyhaven.com/files/<asset>, 2k jpg).
-PH = os.environ.get("PH_TEX", os.path.expanduser("~/.hermes/profiles/ceo/cache/scratch/ail342/ph"))
-
-
-def scanned(name, asset, tile, tint="#ffffff", value=1.0, sat=1.0, normal=0.5, rough_mul=1.0):
-    """Principled material from a scanned texture set (diff, nor_gl, rough), tile = metres per repeat."""
-    if not os.path.exists(os.path.join(PH, f"{asset}_diff_2k.jpg")):
-        return None
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    nt = m.node_tree
-    p = nt.nodes["Principled BSDF"]
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (1 / tile, 1 / tile, 1 / tile)
-    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-
-    def tex(kind, cs):
-        t = nt.nodes.new("ShaderNodeTexImage")
-        t.image = bpy.data.images.load(os.path.join(PH, f"{asset}_{kind}_2k.jpg"), check_existing=True)
-        t.image.colorspace_settings.name = cs
-        t.projection = "BOX"
-        t.projection_blend = 0.15
-        nt.links.new(mp.outputs["Vector"], t.inputs["Vector"])
-        return t
-
-    d = tex("diff", "sRGB")
-    hsv = nt.nodes.new("ShaderNodeHueSaturation")
-    hsv.inputs["Saturation"].default_value = sat
-    hsv.inputs["Value"].default_value = value
-    nt.links.new(d.outputs["Color"], hsv.inputs["Color"])
-    mix = nt.nodes.new("ShaderNodeMix")
-    mix.data_type = "RGBA"
-    mix.blend_type = "MULTIPLY"
-    mix.inputs["Factor"].default_value = 1.0
-    nt.links.new(hsv.outputs["Color"], mix.inputs["A"])
-    mix.inputs["B"].default_value = hex_rgba(tint)
-    nt.links.new(mix.outputs["Result"], p.inputs["Base Color"])
-    r = tex("rough", "Non-Color")
-    rm = nt.nodes.new("ShaderNodeMath")
-    rm.operation = "MULTIPLY"
-    rm.inputs[1].default_value = rough_mul
-    nt.links.new(r.outputs["Color"], rm.inputs[0])
-    nt.links.new(rm.outputs["Value"], p.inputs["Roughness"])
-    n = tex("nor_gl", "Non-Color")
-    nm = nt.nodes.new("ShaderNodeNormalMap")
-    nm.inputs["Strength"].default_value = normal
-    nt.links.new(n.outputs["Color"], nm.inputs["Color"])
-    nt.links.new(nm.outputs["Normal"], p.inputs["Normal"])
-    return m
-
-
-# Light oak planks like the Kling showroom; plaster with a soft hand-trowelled texture; oak veneer.
-tiles = scanned("floor_oak", "wood_floor", 1.7, tint="#fff6ea", value=1.8, sat=0.72, normal=0.35) or floor_material()
-wall = scanned("wall_plaster", "painted_plaster_wall", 2.4, tint="#fbf6ef", value=1.75, sat=0.1, normal=0.4) or wall
-oak = scanned("oak_veneer", "oak_veneer_01", 0.9, tint="#ffffff", value=1.1, sat=0.95, normal=0.3) or oak
+skirt = pbr("skirting", "plain", "#e7e2da", rough=(0.6, 0.8), bump=0.0)
+metal = pbr("metal", "metal", "#2f3236", rough=(0.18, 0.38), metallic=1.0, bump=0.0)
+paving = pbr("paving", "stone", "#cfc9bf", rough=(0.8, 0.95), bump=0.05)
+glass_m = glass("window_glass")
+lamp_shade = pbr("lamp_shade", "fabric", "#efe6d6", rough=(0.9, 1.0), bump=0.0, sheen=0.3)
+bulb_m = mat("bulb", "#ffffff", 0.5, emit="#ffd9a8", emit_strength=25.0)
 
 # ---------------- floor ----------------
 def plane(name, w, d, material, x, y, z, c):
@@ -180,6 +96,8 @@ for c in WINS:
     box("win_f_t", WW, 0.06, 0.12, frame, c, HEAD - 0.03, WZ + 0.1, S)
     box("win_mull", 0.05, HEAD - SILL, 0.1, frame, c, (SILL + HEAD) / 2, WZ + 0.1, S)
     box("win_trans", WW, 0.04, 0.1, frame, c, 2.6, WZ + 0.1, S)
+    # Glass (step 1b): in the Cycles still and present while baking, never baked or exported.
+    box("win_glass", WW - 0.08, HEAD - SILL - 0.08, 0.012, glass_m, c, (SILL + HEAD) / 2, WZ + 0.08, coll["glass"])
     # Deep stone sill inside.
     box("win_board", WW + 0.1, 0.04, 0.32, stone, c, SILL + 0.02, WZ + 0.26, S)
     x = c + WW / 2
@@ -190,7 +108,8 @@ box("ceiling", 18.6, 0.2, FZ - WZ + 0.6, ceil_m, 0, H + 0.1, (FZ + WZ) / 2, S)
 # Recessed linear lights.
 for lx in (-4.5, 0.0, 4.5):
     for lz in (-2.6, 0.6, 3.8):
-        box("light", 2.2, 0.03, 0.18, light_m, lx, H - 0.01, lz, S)
+        # Live (not baked): the browser draws them bright and blooms them (step 1b).
+        box("glow_light", 2.2, 0.03, 0.18, light_m, lx, H - 0.01, lz, coll["live"])
 # Front wall with the door opening.
 box("wall_front_l", 7.8, H, 0.3, wall, -5.1, H / 2, FZ, S)
 box("wall_front_r", 7.8, H, 0.3, wall, 5.1, H / 2, FZ, S)
@@ -221,6 +140,12 @@ box("desk_body", 2.3, 1.02, 0.7, plinth, -6.3, 0.51, -3.6, F, bevel=0.03)
 box("desk_top", 2.45, 0.05, 0.82, oak, -6.3, 1.065, -3.6, F, bevel=0.01)
 box("desk_low", 1.6, 0.04, 0.5, stone, -6.3, 0.74, -3.95, F)
 box("desk_toe", 2.1, 0.06, 0.5, oak_dark, -6.3, 0.03, -3.6, F)
+# Warm desk lamp on the reception (step 1b practical): metal base and stem, linen shade, warm bulb.
+LX, LY, LZ = -5.55, 1.09, -3.78
+cylinder("lamp_base", 0.075, 0.075, 0.018, metal, LX, LY + 0.009, LZ, 32, F)
+cylinder("lamp_stem", 0.008, 0.008, 0.42, metal, LX, LY + 0.22, LZ, 12, F)
+cylinder("lamp_shade", 0.06, 0.13, 0.15, lamp_shade, LX, LY + 0.47, LZ, 40, F)
+sphere("lamp_bulb", 0.028, bulb_m, LX, LY + 0.38, LZ, 2, F)
 # Plants in stone pots: by the right window and between the windows.
 import random
 random.seed(4)
@@ -298,8 +223,7 @@ world = bpy.data.worlds.new("sky")
 sc.world = world
 world.use_nodes = True
 bg = world.node_tree.nodes["Background"]
-bg.inputs["Color"].default_value = (0.62, 0.74, 0.92, 1)
-bg.inputs["Strength"].default_value = 1.0
+bg.inputs["Strength"].default_value = float(os.environ.get("ROOM_SKY", "0.35"))
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
 link(sun)
 sun.data.energy = 6.5
@@ -319,12 +243,109 @@ for c in WINS:
     a.location = V(c, (SILL + HEAD) / 2, WZ + 0.05)
     a.rotation_euler = Vector((0, -1, 0)).to_track_quat("-Z", "Z").to_euler()
     link(a)
+# Step 1b: Nishita sky lined up with the sun (no disc: the sun lamp gives the crisp window patches).
+sky = world.node_tree.nodes.new("ShaderNodeTexSky")
+sky.sky_type = "NISHITA"
+sky.sun_disc = False
+sky.sun_elevation = alt
+sky.sun_rotation = sun.rotation_euler.z
+sky.altitude = 450.0
+sky.air_density, sky.dust_density = 1.0, 1.5
+world.node_tree.links.new(sky.outputs["Color"], bg.inputs["Color"])
+# Warm practicals: a soft area light under every linear ceiling light, pointing down.
+for lx in (-4.5, 0.0, 4.5):
+    for lz in (-2.6, 0.6, 3.8):
+        a = bpy.data.objects.new("ceil_light", bpy.data.lights.new("ceil_light", "AREA"))
+        a.data.shape = "RECTANGLE"
+        a.data.size, a.data.size_y = 2.2, 0.18
+        a.data.energy = 28
+        a.data.color = (1.0, 0.86, 0.7)
+        a.data.spread = math.radians(120)
+        a.location = V(lx, H - 0.03, lz)
+        link(a)
+lamp = bpy.data.objects.new("desk_lamp", bpy.data.lights.new("desk_lamp", "AREA"))
+lamp.data.shape = "DISK"
+lamp.data.size = 0.11
+lamp.data.energy = 14
+lamp.data.color = (1.0, 0.8, 0.58)
+lamp.location = V(LX, LY + 0.36, LZ)
+link(lamp)
 sc.cycles.max_bounces = 6
 sc.cycles.diffuse_bounces = 4
+sc.cycles.transmission_bounces = 4
+sc.cycles.glossy_bounces = 3
+# Bevels on sharp edges, weighted normals on curved parts (walls stay crisp where they meet).
+finish_geometry([o for k in ("shell", "furniture") for o in coll[k].objects],
+                skip=("wall_", "sill", "lintel", "ceiling", "light", "floor", "pavement", "skirt"))
+tex_summary()
 
 cam_room = camera("cam_room", V(0, 0.85 + math.sin(0.22) * 6.5, -1.2 + math.cos(0.22) * 6.5), V(0, 0.85, -1.2), 50)
 cam_door = camera("cam_door", V(0, 1.6, 10.2), V(0, 1.5, 0), 50)
 cam_wide = camera("cam_wide", V(6.5, 3.2, 6.2), V(-1.5, 0.6, -2.5), 62)
+
+if "render" in A:
+    # Photoreal reference still at the web room framing: G's target (0, 0.85, -1.2), elevation 0.22, and
+    # the same picture height as its 45 deg view at 5.31 m, taken with a 35 mm lens from further back.
+    try:
+        sc.view_settings.look = "AgX - Medium High Contrast"
+    except TypeError:
+        pass
+    try:
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"):
+            try:
+                prefs.compute_device_type = kind
+                prefs.get_devices()
+                if any(d.type == kind for d in prefs.devices):
+                    for d in prefs.devices:
+                        d.use = True
+                    sc.cycles.device = "GPU"
+                    break
+            except TypeError:
+                continue
+    except Exception:
+        pass
+    print("DEVICE", sc.cycles.device, flush=True)
+    dist = 5.31 * math.tan(math.radians(22.5)) / (12 / 35)
+    tgt = V(0, 0.85, -1.2)
+    cam = camera("cam_still", V(0, 0.85 + math.sin(0.22) * dist, -1.2 + math.cos(0.22) * dist), tgt, 45)
+    cam.data.sensor_fit = "VERTICAL"
+    cam.data.sensor_height = 24
+    cam.data.lens = 35
+    focus = bpy.data.objects.new("focus", None)
+    focus.location = V(0, TABLE_H, -1.45)
+    link(focus)
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_object = focus
+    cam.data.dof.aperture_fstop = float(os.environ.get("RENDER_FSTOP", "4.0"))
+    sc.camera = cam
+    sc.render.resolution_x, sc.render.resolution_y = 1920, 1080
+    sc.render.resolution_percentage = int(os.environ.get("RENDER_SCALE", "100"))
+    sc.cycles.samples = int(os.environ.get("RENDER_SAMPLES", "128"))
+    sc.cycles.use_adaptive_sampling = True
+    sc.cycles.use_denoising = True
+    sc.cycles.denoiser = "OPENIMAGEDENOISE"
+    # Faint Fog Glow on the lamp and window highlights.
+    sc.use_nodes = True
+    nt = sc.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    gl = nt.nodes.new("CompositorNodeGlare")
+    gl.glare_type = "FOG_GLOW"
+    gl.quality = "HIGH"
+    gl.mix = -0.88
+    gl.threshold = 1.0
+    gl.size = 7
+    co = nt.nodes.new("CompositorNodeComposite")
+    nt.links.new(rl.outputs["Image"], gl.inputs["Image"])
+    nt.links.new(gl.outputs["Image"], co.inputs["Image"])
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGB"
+    out = os.environ.get("RENDER_OUT", os.path.join(SCRATCH, "room_render.png"))
+    sc.render.filepath = out
+    bpy.ops.render.render(write_still=True)
+    print("RENDER", out, flush=True)
 
 if "preview" in A:
     preview(cam_room, os.path.join(SCRATCH, "room_cam_room.jpg"), 800, 500, 24)

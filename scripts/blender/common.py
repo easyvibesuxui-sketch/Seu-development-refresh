@@ -67,6 +67,365 @@ def mat(name, color, rough=0.8, emit=None, emit_strength=0.0, metallic=0.0, alph
     return m
 
 
+# ---------------- PBR materials (AIL-342 step 1b) ----------------
+# Image sets first, procedural nodes as fallback (never a flat colour, never an exception).
+# TEXTURE_ROOT/<set>/ holds color|albedo|diff, roughness|rough, normal|nor_gl, bump|height images.
+# When a set folder is missing, the CC0 Poly Haven scans already used by the room are tried (PH_TEX).
+TEXTURE_ROOT = os.environ.get("TEXTURE_ROOT", os.path.join(ROOT, "textures"))
+PH_TEX = os.environ.get("PH_TEX", os.path.expanduser("~/.hermes/profiles/ceo/cache/scratch/ail342/ph"))
+TEX_SETS = {  # set name -> Poly Haven asset (polyhaven.com, CC0)
+    "oak_floor": "wood_floor",
+    "wood_desk": "oak_veneer_01",
+    "concrete_wall": "painted_plaster_wall",
+    "fabric_chair": "rough_linen",
+}
+_MAP_KEYS = {
+    "color": ("albedo", "basecolor", "base_color", "color", "diffuse", "diff"),
+    "rough": ("roughness", "rough"),
+    "normal": ("nor_gl", "normal_gl", "normal", "nor"),
+    "bump": ("bump", "height", "disp"),
+}
+TEX_REPORT = []
+
+
+def sock(node, name, out=False):
+    """The enabled socket called name (Mix nodes carry several sockets with one name)."""
+    coll = node.outputs if out else node.inputs
+    for s in coll:
+        if s.name == name and s.enabled:
+            return s
+    return coll.get(name)
+
+
+def set_in(node, names, value):
+    """Safe setter: the first input of names that exists gets value (Blender 4.x vs 3.x names)."""
+    for n in ([names] if isinstance(names, str) else names):
+        s = sock(node, n)
+        if s is not None:
+            try:
+                s.default_value = value
+                return True
+            except (TypeError, ValueError, AttributeError):
+                pass
+    return False
+
+
+def find_maps(set_name):
+    """{kind: path} for one texture set; empty when nothing is found."""
+    found = {}
+    folder = os.path.join(TEXTURE_ROOT, set_name)
+    if os.path.isdir(folder):
+        files = sorted(f for f in os.listdir(folder) if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".exr", ".tif", ".tiff")))
+        for kind, keys in _MAP_KEYS.items():
+            for key in keys:
+                hit = next((f for f in files if key in f.lower() and f not in found.values()), None)
+                if hit:
+                    found[kind] = os.path.join(folder, hit)
+                    break
+    asset = TEX_SETS.get(set_name)
+    if asset:
+        for kind, suffix in (("color", "diff"), ("rough", "rough"), ("normal", "nor_gl")):
+            p = os.path.join(PH_TEX, f"{asset}_{suffix}_2k.jpg")
+            if kind not in found and os.path.exists(p):
+                found[kind] = p
+    return found
+
+
+class _NB:
+    """Tiny node builder for one material."""
+
+    def __init__(self, m):
+        self.nt = m.node_tree
+        self.x = -1400
+
+    def n(self, kind, **props):
+        node = self.nt.nodes.new(kind)
+        node.location = (self.x, 0)
+        self.x += 60
+        for k, v in props.items():
+            if hasattr(node, k):
+                setattr(node, k, v)
+            else:
+                set_in(node, k.replace("_", " "), v)
+        return node
+
+    def link(self, a, b):
+        self.nt.links.new(a, b)
+
+    def math(self, op, a, b=None, clamp=False):
+        m = self.n("ShaderNodeMath", operation=op, use_clamp=clamp)
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                m.inputs[i].default_value = v
+            else:
+                self.link(v, m.inputs[i])
+        return m.outputs[0]
+
+    def mix(self, a, b, fac, blend="MIX"):
+        m = self.n("ShaderNodeMix", data_type="RGBA", blend_type=blend)
+        for nm, v in (("Factor", fac), ("A", a), ("B", b)):
+            s = sock(m, nm)
+            if isinstance(v, (int, float)):
+                s.default_value = v
+            elif isinstance(v, tuple):
+                s.default_value = v
+            else:
+                self.link(v, s)
+        return sock(m, "Result", out=True)
+
+    def range(self, v, lo, hi, a=0.0, b=1.0):
+        m = self.n("ShaderNodeMapRange")
+        self.link(v, m.inputs["Value"])
+        m.inputs["From Min"].default_value, m.inputs["From Max"].default_value = a, b
+        m.inputs["To Min"].default_value, m.inputs["To Max"].default_value = lo, hi
+        return m.outputs["Result"]
+
+    def ramp(self, v, stops):
+        r = self.n("ShaderNodeValToRGB")
+        els = r.color_ramp.elements
+        while len(els) < len(stops):
+            els.new(0.5)
+        for e, (pos, col) in zip(els, stops):
+            e.position = pos
+            e.color = hex_rgba(col) if isinstance(col, str) else col
+        self.link(v, r.inputs["Fac"])
+        return r.outputs["Color"]
+
+
+def _procedural(b, kind, vec, color):
+    """(colour, roughness 0-1 driver, height) sockets for kind, all from 3D coordinates."""
+    base = hex_rgba(color)
+    dark = tuple(c * 0.62 for c in base[:3]) + (1.0,)
+    lite = tuple(min(1.0, c * 1.12) for c in base[:3]) + (1.0,)
+    if kind in ("wood", "floor"):
+        # Grain: bands along X distorted by stretched noise.
+        mp = b.n("ShaderNodeMapping")
+        b.link(vec, mp.inputs["Vector"])
+        mp.inputs["Scale"].default_value = (1.0, 7.0, 7.0)
+        nz = b.n("ShaderNodeTexNoise", Scale=3.0, Detail=8.0, Roughness=0.6)
+        b.link(mp.outputs["Vector"], nz.inputs["Vector"])
+        wv = b.n("ShaderNodeTexWave", wave_type="BANDS", bands_direction="X")
+        wv.inputs["Scale"].default_value = 2.2
+        wv.inputs["Distortion"].default_value = 6.0
+        wv.inputs["Detail"].default_value = 3.0
+        b.link(mp.outputs["Vector"], wv.inputs["Vector"])
+        grain = b.math("MULTIPLY", b.math("ADD", wv.outputs["Fac"], nz.outputs["Fac"]), 0.5)
+        col = b.ramp(grain, [(0.25, dark), (0.55, base), (0.85, lite)])
+        rough = nz.outputs["Fac"]
+        height = grain
+        if kind == "floor":
+            # Plank seams 18 cm x 1.6 m, staggered.
+            br = b.n("ShaderNodeTexBrick", offset=0.37, offset_frequency=1)
+            bm = b.n("ShaderNodeMapping")
+            b.link(vec, bm.inputs["Vector"])
+            bm.inputs["Scale"].default_value = (1 / 1.6, 1 / 0.18, 1.0)
+            b.link(bm.outputs["Vector"], br.inputs["Vector"])
+            for k, v in (("Scale", 1.0), ("Mortar Size", 0.006), ("Mortar Smooth", 0.2), ("Brick Width", 1.0), ("Row Height", 1.0), ("Bias", 0.0)):
+                set_in(br, k, v)
+            set_in(br, "Color1", (1, 1, 1, 1))
+            set_in(br, "Color2", (0.86, 0.86, 0.86, 1))  # plank-to-plank tone change
+            set_in(br, "Mortar", (0.35, 0.35, 0.35, 1))
+            col = b.mix(col, br.outputs["Color"], 1.0, "MULTIPLY")
+            seam = br.outputs["Fac"]
+            height = b.math("SUBTRACT", grain, b.math("MULTIPLY", seam, 1.5))
+            micro = b.n("ShaderNodeTexNoise", Scale=60.0, Detail=10.0)
+            b.link(vec, micro.inputs["Vector"])
+            rough = b.math("ADD", b.math("MULTIPLY", nz.outputs["Fac"], 0.7), b.math("MULTIPLY", micro.outputs["Fac"], 0.3))
+        return col, rough, height
+    if kind == "plaster":
+        big = b.n("ShaderNodeTexNoise", Scale=0.6, Detail=4.0)
+        b.link(vec, big.inputs["Vector"])
+        fine = b.n("ShaderNodeTexNoise", Scale=38.0, Detail=12.0, Roughness=0.7)
+        b.link(vec, fine.inputs["Vector"])
+        col = b.mix(base, tuple(c * 0.95 for c in base[:3]) + (1.0,), big.outputs["Fac"])
+        return col, fine.outputs["Fac"], fine.outputs["Fac"]
+    if kind == "fabric":
+        mp = b.n("ShaderNodeMapping")
+        b.link(vec, mp.inputs["Vector"])
+        mp.inputs["Scale"].default_value = (180.0, 180.0, 180.0)
+        wx = b.n("ShaderNodeTexWave", wave_type="BANDS", bands_direction="X")
+        wy = b.n("ShaderNodeTexWave", wave_type="BANDS", bands_direction="Y")
+        for w in (wx, wy):
+            w.inputs["Scale"].default_value = 1.0
+            w.inputs["Distortion"].default_value = 0.6
+            b.link(mp.outputs["Vector"], w.inputs["Vector"])
+        vo = b.n("ShaderNodeTexVoronoi")
+        vo.inputs["Scale"].default_value = 40.0
+        b.link(vec, vo.inputs["Vector"])
+        weave = b.math("MULTIPLY", b.math("ADD", wx.outputs["Fac"], wy.outputs["Fac"]), 0.5)
+        col = b.mix(dark, base, b.range(weave, 0.82, 1.0))
+        col = b.mix(col, lite, b.math("MULTIPLY", vo.outputs["Distance"], 0.25))
+        return col, weave, weave
+    if kind == "metal":
+        nz = b.n("ShaderNodeTexNoise", Scale=14.0, Detail=6.0)
+        b.link(vec, nz.inputs["Vector"])
+        return b.mix(base, lite, nz.outputs["Fac"]), nz.outputs["Fac"], nz.outputs["Fac"]
+    # stone, ceramic, plain: soft variation only.
+    nz = b.n("ShaderNodeTexNoise", Scale=4.0, Detail=6.0)
+    b.link(vec, nz.inputs["Vector"])
+    fine = b.n("ShaderNodeTexNoise", Scale=50.0, Detail=8.0)
+    b.link(vec, fine.inputs["Vector"])
+    return b.mix(base, dark, b.math("MULTIPLY", nz.outputs["Fac"], 0.12)), nz.outputs["Fac"], fine.outputs["Fac"]
+
+
+def pbr(name, kind="plain", color="#ffffff", set_name=None, tile=1.0, rough=(0.4, 0.6), normal=0.4, bump=0.08,
+        value=1.0, sat=1.0, tint="#ffffff", rot=0.0, uv=False, ao=0.0, metallic=0.0, coat=0.0, sheen=0.0):
+    """Principled material: image maps from set_name where found, procedural for what is missing.
+
+    kind: wood | floor | plaster | fabric | metal | stone | plain. rough = (min, max) range.
+    ao > 0 darkens corners and contact (Ambient Occlusion node, multiplied into the base colour)."""
+    if name in _mats:
+        return _mats[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = _NB(m)
+    p = m.node_tree.nodes["Principled BSDF"]
+    tc = b.n("ShaderNodeTexCoord")
+    mp = b.n("ShaderNodeMapping")
+    b.link(tc.outputs["UV" if uv else "Object"], mp.inputs["Vector"])
+    mp.inputs["Scale"].default_value = (1 / tile, 1 / tile, 1 / tile)
+    mp.inputs["Rotation"].default_value = (0, 0, rot)
+    vec = mp.outputs["Vector"]
+    maps = find_maps(set_name) if set_name else {}
+
+    def img(kind_, cs):
+        t = b.n("ShaderNodeTexImage")
+        t.image = bpy.data.images.load(maps[kind_], check_existing=True)
+        t.image.colorspace_settings.name = cs
+        if not uv:
+            t.projection = "BOX"
+            t.projection_blend = 0.2
+        b.link(vec, t.inputs["Vector"])
+        return t
+
+    pc, pr, ph = _procedural(b, kind, tc.outputs["Object"], color)
+    if "color" in maps:
+        t = img("color", "sRGB")
+        hsv = b.n("ShaderNodeHueSaturation")
+        hsv.inputs["Saturation"].default_value = sat
+        hsv.inputs["Value"].default_value = value
+        b.link(t.outputs["Color"], hsv.inputs["Color"])
+        col = b.mix(hsv.outputs["Color"], hex_rgba(tint), 1.0, "MULTIPLY")
+        if kind == "floor":  # keep the plank seams over the scan
+            col = b.mix(col, pc, 0.18, "MULTIPLY")
+    else:
+        col = pc
+    rough_src = img("rough", "Non-Color").outputs["Color"] if "rough" in maps else pr
+    if ao > 0:
+        aon = b.n("ShaderNodeAmbientOcclusion", samples=8)
+        aon.inputs["Distance"].default_value = 0.35
+        b.link(col, aon.inputs["Color"])  # AO node's Color output = colour x occlusion
+        col = b.mix(col, aon.outputs["Color"], ao)
+    b.link(col, p.inputs["Base Color"])
+    b.link(b.range(rough_src, rough[0], rough[1]), p.inputs["Roughness"])
+    nrm = None
+    if "normal" in maps:
+        nm = b.n("ShaderNodeNormalMap")
+        nm.inputs["Strength"].default_value = normal
+        b.link(img("normal", "Non-Color").outputs["Color"], nm.inputs["Color"])
+        nrm = nm.outputs["Normal"]
+    hsrc = img("bump", "Non-Color").outputs["Color"] if "bump" in maps else ph
+    if bump > 0:
+        bn = b.n("ShaderNodeBump")
+        bn.inputs["Strength"].default_value = bump
+        bn.inputs["Distance"].default_value = 0.02
+        b.link(hsrc, bn.inputs["Height"])
+        if nrm is not None:
+            b.link(nrm, bn.inputs["Normal"])
+        nrm = bn.outputs["Normal"]
+    if nrm is not None:
+        b.link(nrm, p.inputs["Normal"])
+    set_in(p, "Metallic", metallic)
+    if coat:
+        set_in(p, ["Coat Weight", "Clearcoat"], coat)
+        set_in(p, ["Coat Roughness", "Clearcoat Roughness"], 0.25)
+    if sheen:
+        set_in(p, ["Sheen Weight", "Sheen"], sheen)
+        set_in(p, "Sheen Roughness", 0.5)
+    set_in(p, ["Specular IOR Level", "Specular"], 0.5)
+    loaded = sorted(maps)
+    fell = [k for k in ("color", "rough", "normal") if k not in maps]
+    TEX_REPORT.append((name, set_name or "-", loaded, fell))
+    _mats[name] = m
+    return m
+
+
+def glass(name, tint="#e8f2ef", rough=0.03):
+    """Thin architectural glass: Transmission 1, IOR 1.45, faint green edge; shadow rays pass straight
+    through so the sun still reaches the floor (Cycles has no caustics by default)."""
+    if name in _mats:
+        return _mats[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = _NB(m)
+    nt = m.node_tree
+    p = nt.nodes["Principled BSDF"]
+    out = nt.nodes["Material Output"]
+    lw = b.n("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.15
+    b.link(b.mix(hex_rgba(tint), hex_rgba("#a9c9c0"), lw.outputs["Fresnel"]), p.inputs["Base Color"])
+    set_in(p, ["Transmission Weight", "Transmission"], 1.0)
+    set_in(p, "IOR", 1.45)
+    set_in(p, "Roughness", rough)
+    lp = b.n("ShaderNodeLightPath")
+    tr = b.n("ShaderNodeBsdfTransparent")
+    ms = b.n("ShaderNodeMixShader")
+    b.link(lp.outputs["Is Shadow Ray"], ms.inputs[0])
+    b.link(p.outputs["BSDF"], ms.inputs[1])
+    b.link(tr.outputs["BSDF"], ms.inputs[2])
+    b.link(ms.outputs["Shader"], out.inputs["Surface"])
+    TEX_REPORT.append((name, "-", [], ["procedural glass"]))
+    _mats[name] = m
+    return m
+
+
+def screen(name, top="#dfe8ee", bottom="#f3eee6", strength=2.5):
+    """Soft emissive screen: a vertical gradient, never flat white."""
+    if name in _mats:
+        return _mats[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = _NB(m)
+    p = m.node_tree.nodes["Principled BSDF"]
+    tc = b.n("ShaderNodeTexCoord")
+    g = b.n("ShaderNodeTexGradient")
+    b.link(tc.outputs["Generated"], g.inputs["Vector"])
+    col = b.ramp(g.outputs["Fac"], [(0.0, bottom), (1.0, top)])
+    b.link(col, p.inputs["Base Color"])
+    b.link(col, sock(p, "Emission Color"))
+    set_in(p, "Emission Strength", strength)
+    set_in(p, "Roughness", 0.2)
+    _mats[name] = m
+    return m
+
+
+def tex_summary():
+    print("TEXTURES (loaded maps / procedural fallback):", flush=True)
+    for name, s, loaded, fell in TEX_REPORT:
+        print(f"  {name:16s} set={s:14s} loaded={','.join(loaded) or '-':20s} fallback={','.join(fell) or '-'}", flush=True)
+
+
+def finish_geometry(objs, width=0.005, segments=2, skip=()):
+    """Small angle-limited bevel on sharp edges, weighted normals on curved pieces."""
+    for o in objs:
+        if o.type != "MESH" or any(o.name.startswith(s) for s in skip):
+            continue
+        curved = any(p.use_smooth for p in o.data.polygons)
+        if curved:
+            if "wn" not in o.modifiers:
+                wn = o.modifiers.new("wn", "WEIGHTED_NORMAL")
+                wn.keep_sharp = True
+        elif not any(m.type == "BEVEL" for m in o.modifiers):
+            bv = o.modifiers.new("bevel", "BEVEL")
+            bv.width = width
+            bv.segments = segments
+            bv.limit_method = "ANGLE"
+            bv.angle_limit = math.radians(40)
+            bv.harden_normals = False
+
+
 def hex_rgba(h):
     h = h.lstrip("#")
     srgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]

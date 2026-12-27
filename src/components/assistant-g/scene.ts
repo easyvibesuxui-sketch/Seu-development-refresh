@@ -1197,9 +1197,14 @@ export class ShowroomScene {
       this.needsHover = false;
       this.hoverTarget(this.intro || this.atDoor ? null : this.pick(this.pointer.x, this.pointer.y));
     }
-    this.renderer.render(this.scene, this.camera);
+    this.draw();
     this.updateAnchors();
   };
+
+  /** Draws one frame (variants may add passes on top). */
+  protected draw() {
+    this.renderer.render(this.scene, this.camera);
+  }
 
   /** Boxes that sit over the model (top bar, messenger, sun control), in the anchors' coordinates. */
   private avoidRects(): { l: number; t: number; r: number; b: number }[] {

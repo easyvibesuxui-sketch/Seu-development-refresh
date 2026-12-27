@@ -9,6 +9,8 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { PROJECTS, TABLE_H, type ProjectId, type Unit, type unitPlan } from "@/components/assistant-g/data";
 import { ShowroomScene as DrawnScene, type SceneEvents } from "@/components/assistant-g/scene";
 import type { Mariam } from "@/components/assistant-g/mariam";
@@ -20,9 +22,19 @@ export type { Target, TargetKind, SceneEvents } from "@/components/assistant-g/s
 
 type Plan = { u: Unit; p: ReturnType<typeof unitPlan> };
 
+/** Layer of the pieces that glow (ceiling lights, the sky outside). */
+const GLOW = 3;
+
 export class ShowroomScene extends DrawnScene {
   private furniture = new Map<string, THREE.Mesh>();
   private drawnRoom: THREE.Object3D | null = null;
+  private bloom: {
+    rt: THREE.WebGLRenderTarget;
+    pass: UnrealBloomPass;
+    quad: FullScreenQuad;
+    add: THREE.MeshBasicMaterial;
+    black: THREE.MeshBasicMaterial;
+  } | null = null;
 
   constructor(canvas: HTMLCanvasElement, ev: SceneEvents, opts: { reduced: boolean; mobile: boolean }) {
     super(canvas, ev, opts);
@@ -32,6 +44,16 @@ export class ShowroomScene extends DrawnScene {
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.35;
     pm.dispose();
+    // AgX for everything lit live (the baked room is shown as baked); mild bloom on the ceiling lights
+    // and the bright sky in the windows, desktop only (step 1b).
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.2;
+    if (!opts.mobile) {
+      const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType });
+      const pass = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.32, 0.55, 0.62);
+      const add = new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+      this.bloom = { rt, pass, quad: new FullScreenQuad(add), add, black: new THREE.MeshBasicMaterial({ color: 0x000000 }) };
+    }
     this.loadRoom();
     this.loadModels();
     loadAsset("furniture")
@@ -47,8 +69,59 @@ export class ShowroomScene extends DrawnScene {
       .catch(() => {});
   }
 
+  /** The frame, then the glow: lights and sky drawn alone at half size over a black copy of the
+   * scene (so walls and Mariam still hide them), blurred, and added on top. */
+  protected draw() {
+    super.draw();
+    const b = this.bloom;
+    if (!b) return;
+    const r = this.renderer;
+    const px = r.getDrawingBufferSize(new THREE.Vector2()).multiplyScalar(0.5).floor();
+    if (b.rt.width !== px.x || b.rt.height !== px.y) {
+      b.rt.setSize(px.x, px.y);
+      b.pass.setSize(px.x, px.y);
+    }
+    const bg = this.scene.background;
+    const fog = this.scene.fog;
+    const mask = this.camera.layers.mask;
+    const shadows = r.shadowMap.autoUpdate;
+    this.scene.background = null;
+    this.scene.fog = null;
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(b.rt);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    this.scene.overrideMaterial = b.black;
+    r.render(this.scene, this.camera);
+    this.scene.overrideMaterial = null;
+    this.camera.layers.set(GLOW);
+    r.autoClear = false;
+    r.render(this.scene, this.camera);
+    r.autoClear = true;
+    this.camera.layers.mask = mask;
+    b.pass.render(r, b.rt, b.rt, 0, false);
+    b.add.map = b.pass.renderTargetsHorizontal[0].texture;
+    r.setRenderTarget(null);
+    r.autoClear = false;
+    b.quad.render(r);
+    r.autoClear = true;
+    r.shadowMap.autoUpdate = shadows;
+    this.scene.background = bg;
+    this.scene.fog = fog;
+  }
+
   protected makeMariam(): Mariam {
     return new ClayMariam();
+  }
+
+  dispose() {
+    if (this.bloom) {
+      this.bloom.rt.dispose();
+      this.bloom.pass.dispose();
+      this.bloom.quad.dispose();
+      this.bloom = null;
+    }
+    super.dispose();
   }
 
   protected buildRoom() {
@@ -70,7 +143,12 @@ export class ShowroomScene extends DrawnScene {
             o.material = glass;
             doors.push(o);
           } else if (/^door_[lr]_rail/.test(o.name)) rails.push(o);
-          else {
+          else if (/^glow_/.test(o.name)) {
+            // Ceiling lights: brighter than white so only they (and the sky) bloom.
+            o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.05, 1.85), toneMapped: false });
+            o.layers.enable(GLOW);
+          } else {
+            if (o.name === "room_outside") o.layers.enable(GLOW);
             // Light is baked into the texture: shown as it is, no lights or tone mapping on top.
             const map = (o.material as THREE.MeshStandardMaterial).map;
             o.material = new THREE.MeshBasicMaterial({ map, toneMapped: false });
