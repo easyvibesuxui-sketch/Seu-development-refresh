@@ -66,6 +66,20 @@ for (const place of places)
       } catch {}
     }
 
+// Fixed lines the page itself writes (greeting, name, visit and call steps): "ka ? ... : ..." pairs
+// and template sentences without placeholders, read from the component source.
+const page = readFileSync("src/components/assistant-g/AssistantG.tsx", "utf8");
+for (const m of page.matchAll(/l(?:ang)? === "ka" \? ("|`)((?:(?!\1).)+)\1 : ("|`)((?:(?!\3).)+)\3/g)) {
+  for (const [lang, raw] of [["ka", m[2]], ["en", m[4]]] as const) {
+    // Sentences of a template that hold no ${...} are fixed and worth recording too.
+    for (const s of splitSpoken(raw)) if (!s.includes("${")) add(lang, s);
+  }
+}
+for (const m of page.matchAll(/text: L\(\s*"([^"]+)",\s*"([^"]+)"\s*\)/g)) {
+  add("en", m[1]);
+  add("ka", m[2]);
+}
+
 const extra = process.argv[3];
 if (extra && existsSync(extra)) {
   const e = JSON.parse(readFileSync(extra, "utf8")) as { ka?: string[]; en?: string[] };

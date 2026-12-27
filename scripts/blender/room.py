@@ -12,7 +12,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (OUT, SCRATCH, V, args, bake, box, camera, cylinder, denoise, export_glb, join,
+from common import (OUT, SCRATCH, V, args, bake, box, camera, cylinder, denoise, export_glb, hex_rgba, join,
                     link, mat, preview, reset, save_display, sphere, unlit_with, unwrap)
 
 A = args()
@@ -87,7 +87,63 @@ def floor_material():
     return m
 
 
-tiles = floor_material()
+# Real surfaces (AIL-342): CC0 scans from Poly Haven (polyhaven.com, CC0), box-projected in object space
+# so the bake atlas UVs don't matter. Downloads live in PH (fetch: api.polyhaven.com/files/<asset>, 2k jpg).
+PH = os.environ.get("PH_TEX", os.path.expanduser("~/.hermes/profiles/ceo/cache/scratch/ail342/ph"))
+
+
+def scanned(name, asset, tile, tint="#ffffff", value=1.0, sat=1.0, normal=0.5, rough_mul=1.0):
+    """Principled material from a scanned texture set (diff, nor_gl, rough), tile = metres per repeat."""
+    if not os.path.exists(os.path.join(PH, f"{asset}_diff_2k.jpg")):
+        return None
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    p = nt.nodes["Principled BSDF"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (1 / tile, 1 / tile, 1 / tile)
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+
+    def tex(kind, cs):
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = bpy.data.images.load(os.path.join(PH, f"{asset}_{kind}_2k.jpg"), check_existing=True)
+        t.image.colorspace_settings.name = cs
+        t.projection = "BOX"
+        t.projection_blend = 0.15
+        nt.links.new(mp.outputs["Vector"], t.inputs["Vector"])
+        return t
+
+    d = tex("diff", "sRGB")
+    hsv = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv.inputs["Saturation"].default_value = sat
+    hsv.inputs["Value"].default_value = value
+    nt.links.new(d.outputs["Color"], hsv.inputs["Color"])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    nt.links.new(hsv.outputs["Color"], mix.inputs["A"])
+    mix.inputs["B"].default_value = hex_rgba(tint)
+    nt.links.new(mix.outputs["Result"], p.inputs["Base Color"])
+    r = tex("rough", "Non-Color")
+    rm = nt.nodes.new("ShaderNodeMath")
+    rm.operation = "MULTIPLY"
+    rm.inputs[1].default_value = rough_mul
+    nt.links.new(r.outputs["Color"], rm.inputs[0])
+    nt.links.new(rm.outputs["Value"], p.inputs["Roughness"])
+    n = tex("nor_gl", "Non-Color")
+    nm = nt.nodes.new("ShaderNodeNormalMap")
+    nm.inputs["Strength"].default_value = normal
+    nt.links.new(n.outputs["Color"], nm.inputs["Color"])
+    nt.links.new(nm.outputs["Normal"], p.inputs["Normal"])
+    return m
+
+
+# Light oak planks like the Kling showroom; plaster with a soft hand-trowelled texture; oak veneer.
+tiles = scanned("floor_oak", "wood_floor", 1.7, tint="#fff6ea", value=1.8, sat=0.72, normal=0.35) or floor_material()
+wall = scanned("wall_plaster", "painted_plaster_wall", 2.4, tint="#fbf6ef", value=1.75, sat=0.1, normal=0.4) or wall
+oak = scanned("oak_veneer", "oak_veneer_01", 0.9, tint="#ffffff", value=1.1, sat=0.95, normal=0.3) or oak
 
 # ---------------- floor ----------------
 def plane(name, w, d, material, x, y, z, c):
@@ -298,7 +354,7 @@ def cull(ob, name):
 
 
 if "bake" in A:
-    groups = [("floor", 2048, 32), ("shell", 2048, 24), ("furniture", 1024, 48), ("outside", 512, 12)]
+    groups = [("floor", 4096, 64), ("shell", 4096, 40), ("furniture", 2048, 64), ("outside", 512, 12)]
     only = [g for g in groups if g[0] in A] or groups
     obs, paths = {}, {}
     for name, size, samples in only:
