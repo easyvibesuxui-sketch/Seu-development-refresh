@@ -63,6 +63,20 @@ const capName = (n: string) => (/^[a-zа-яё]/i.test(n) ? n.charAt(0).toUpperCa
 const NOT_NAMES = new Set(["looking", "interested", "here", "fine", "good", "ok", "okay", "back", "just", "not", "sure", "ready", "new", "buying", "searching", "კარგად", "ცუდად", "აქ", "მზად", "დაინტერესებული"]);
 
 /** "My name is Nika", "I'm Nika", "მე ნიკა ვარ", "ნიკა მქვია": the name, if the message introduces the visitor. */
+/** Whole words that make a short reply at the name step a request, not a name. */
+const NOT_A_NAME = new Set(
+  (
+    "how what where when why who which can could do does is are tell show want need looking i i'm im yes no ok okay thanks thank bye hello hi hey " +
+    "price prices cost parking garage car visit book booking project projects apartment apartments flat flats home mortgage contact phone email address " +
+    "location card condition metro school amenities gym sun sunny family studio block floor help call model models sea view " +
+    "bedroom bedrooms room rooms green yard vasilisko varketili skip start over cheap cheaper big bigger small large high higher low south north " +
+    "რა რამდენი სად როდის როგორ რატომ ვინ რომელი შეიძლება მინდა მაჩვენე მითხარი გაქვთ კი არა დიახ მადლობა ნახვამდის გამარჯობა სალამი " +
+    "ფასი ფასები ღირს ღირებულება განვადება ფასდაკლება ლარი ლარში დოლარი პარკინგი ავტოსადგომი ვიზიტი პროექტი პროექტები ბინა ბინები იპოთეკა " +
+    "კონტაქტი ტელეფონი ნომერი მისამართი ლოკაცია მეტრო სკოლა ეზო ოჯახი ოჯახისთვის სტუდიო მზე მზიანი ბლოკი სართული მაკეტი მაკეტები ბარათი " +
+    "საძინებელი საძინებლიანი ოთახი ოთახიანი ვასილისკო ვარკეთილი გრინ იარდი გამოტოვება იაფი დიდი პატარა მაღალი"
+  ).split(" "),
+);
+
 function introName(text: string): string | null {
   const t = text.trim().replace(/[.!]+$/, "");
   const m =
@@ -398,10 +412,14 @@ export default function AssistantG() {
       if (intro) return takeName(intro);
       const r = engineReply(text, engineCtx(l));
       // Her first question is the visitor's name, but a question or a goodbye typed instead is answered.
+      if (c.awaitingName) {
+        const clean = text.trim().replace(/[.!,]+$/, "");
+        const words = clean.toLowerCase().split(/[\s,]+/).filter(Boolean);
+        const looksLikeName = clean.length <= 30 && words.length <= 3 && !/[?0-9@]/.test(clean) && !/(apartment|find|show|book|ბინ|მიპოვ|მაჩვენ|ვიზიტ)/i.test(clean);
+        // "Shelly", "Ricardo", "Homer", "ლარისა" hide a keyword inside the name; only a whole request word makes it a request.
+        if (looksLikeName && r.text !== TEXT.hello && !words.some((w) => NOT_A_NAME.has(w))) return takeName(capName(clean));
+      }
       if (c.awaitingName && (r.text === TEXT.unknown || r.text === TEXT.hello)) {
-        const clean = text.trim().replace(/[.!]+$/, "");
-        const looksLikeName = clean.length <= 30 && clean.split(/\s+/).length <= 3 && !/[?0-9@]/.test(clean) && !/(apartment|find|show|book|ბინ|მიპოვ|მაჩვენ|ვიზიტ)/i.test(clean);
-        if (looksLikeName && r.text === TEXT.unknown) return takeName(capName(clean));
         // "Hello": she greets back and asks again.
         if (r.text === TEXT.hello) {
           mariam([{ text: l === "ka" ? "გამარჯობა! რა გქვიათ?" : "Hello! What's your name?", lang: l, chips: [{ label: L("Skip", "გამოტოვება") }] }]);

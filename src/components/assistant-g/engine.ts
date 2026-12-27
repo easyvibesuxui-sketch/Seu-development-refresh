@@ -54,6 +54,8 @@ export type Wish = {
   minFloor?: number;
   maxFloor?: number;
   block?: string;
+  /** "not Block 4", "მე-4 ბლოკის გარდა". */
+  notBlock?: string;
   view?: ViewId;
   sun?: "sunny" | "morning" | "evening";
   ready?: boolean;
@@ -244,7 +246,22 @@ function bareBeds(q: string): number[] | undefined {
   return t in words ? [words[t]] : undefined;
 }
 
-const blockIn = (q: string) => {
+/** A block the visitor rules out: "not Block 4", "except block 4", "მე-4 ბლოკის გარდა", "არა მე-4 ბლოკი". */
+const NOT_BLOCK = [
+  /(?:not|except|excluding|apart from|other than|but not|no)\s+(?:in\s+)?(?:the\s+)?(?:block|building)\s*(?:#|№|n)?\s*(\d)/,
+  /(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*\s+(?:გარდა|არა|არ მინდა)/,
+  /(?:არა|გარდა)\s+(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*/,
+];
+function notBlockIn(q: string): { rest: string; block?: string } {
+  for (const re of NOT_BLOCK) {
+    const m = q.match(re);
+    if (m && blockById(`v${m[1]}`)) return { rest: q.replace(m[0], " "), block: `v${m[1]}` };
+  }
+  return { rest: q };
+}
+
+const blockIn = (raw: string) => {
+  const q = notBlockIn(raw).rest;
   const n = q.match(/(?:ბლოკ\S*|კორპუს\S*|block|building)\s*(?:#|№|n)?\s*(\d)/)?.[1] ?? q.match(/(?:მე-)?(\d)\s*(?:-?ე\s*|th\s*)?(?:ბლოკ|კორპუს|block)/)?.[1];
   return n && blockById(`v${n}`) ? `v${n}` : undefined;
 };
@@ -272,6 +289,8 @@ function wishIn(q: string): Wish {
   if (fl) [w.minFloor, w.maxFloor] = [+fl, +fl];
   const b = blockIn(q);
   if (b) w.block = b;
+  const nb = notBlockIn(q).block;
+  if (nb) w.notBlock = nb;
   if (has(q, ["დილის მზე", "დილით მზე", "დილას", "morning sun", "morning light", "sunrise"])) w.sun = "morning";
   else if (has(q, ["საღამოს მზე", "evening sun", "sunset", "evening light"])) w.sun = "evening";
   else if (has(q, ["მზიან", "მზის მხარ", "sunny", "sunlit", "bright", "sun "])) w.sun = "sunny";
@@ -283,7 +302,7 @@ function wishIn(q: string): Wish {
 const isWish = (w: Wish) => Object.keys(w).length > 0;
 
 /** Words that make a message a follow-up to the last search ("higher", "only Block 4"). */
-const REFINE = ["უფრო", "მხოლოდ", "ოღონდ", "ასევე", "higher", "lower", "bigger", "larger", "smaller", "only", "just ", "also", "instead", "more space"];
+const REFINE = ["უფრო", "მხოლოდ", "ოღონდ", "ასევე", "higher", "lower", "bigger", "larger", "smaller", "only", "just ", "also", "instead", "more space", "except", "not block", "not in block", "გარდა"];
 
 function refine(q: string, prev: Wish, last: Unit[]): Wish | null {
   const w: Wish = { ...prev };
@@ -325,6 +344,8 @@ function refine(q: string, prev: Wish, last: Unit[]): Wish | null {
   for (const k of own) delete more[k];
   if (isWish(more)) {
     Object.assign(w, more);
+    if (more.notBlock && w.block === more.notBlock) delete w.block;
+    if (more.block && w.notBlock === more.block) delete w.notBlock;
     changed = true;
   }
   return changed ? w : null;
@@ -338,6 +359,7 @@ function passes(u: Unit, w: Wish) {
   if (w.minFloor && u.floor < w.minFloor) return false;
   if (w.maxFloor && u.floor > w.maxFloor) return false;
   if (w.block && u.block !== w.block) return false;
+  if (w.notBlock && u.block === w.notBlock) return false;
   if (w.view && !u.views.includes(w.view)) return false;
   if (w.south && u.facing !== "S") return false;
   if (w.ready && b.status !== "delivered") return false;
@@ -370,7 +392,7 @@ export function search(w: Wish): { found: Unit[]; exact: boolean } {
   const found = rankUnits(FREE.filter((u) => passes(u, w)), w);
   if (found.length) return { found, exact: true };
   // Nothing exact: drop the softest wishes one at a time and offer the closest.
-  const relax: (keyof Wish)[] = ["sun", "view", "ready", "minFloor", "maxFloor", "south", "block", "minArea", "maxArea"];
+  const relax: (keyof Wish)[] = ["sun", "view", "ready", "minFloor", "maxFloor", "south", "block", "notBlock", "minArea", "maxArea"];
   const loose = { ...w };
   for (const k of relax) {
     delete loose[k];
@@ -393,6 +415,7 @@ function wishWords(w: Wish, lang: Lang): string {
   else if (w.minArea) parts.push(en ? `from ${w.minArea} m²` : `${w.minArea} მ²-დან`);
   else if (w.maxArea) parts.push(en ? `up to ${w.maxArea} m²` : `${w.maxArea} მ²-მდე`);
   if (w.block) parts.push(en ? `Block ${w.block.slice(1)}` : `მე-${w.block.slice(1)} ბლოკში`);
+  if (w.notBlock) parts.push(en ? `not in Block ${w.notBlock.slice(1)}` : `მე-${w.notBlock.slice(1)} ბლოკის გარდა`);
   if (w.sun) parts.push(en ? { sunny: "sunny", morning: "morning sun", evening: "evening sun" }[w.sun] : { sunny: "მზიანი", morning: "დილის მზით", evening: "საღამოს მზით" }[w.sun]);
   if (w.south) parts.push(en ? "south side" : "სამხრეთის მხარეს");
   if (w.ready) parts.push(en ? "in a completed block" : "დასრულებულ ბლოკში");
@@ -656,13 +679,16 @@ export function reply(question: string, ctx: Ctx): Reply {
 
   // What kind of message is this: a new search, a follow-up to the last one, or a question?
   const wish = wishIn(q);
-  const wantSearch = has(q, ["მიპოვ", "მოძებნ", "მინდა", "მჭირდება", "გაქვთ", "find", "looking for", "search", "want", "need", "show me", "something", "apartment with", "flat with"]);
+  const wantSearch = has(q, ["მიპოვ", "მოძებნ", "მინდა", "მჭირდება", "გაქვთ", "find", "looking for", "search", "want", "need", "show me", "something", "apartment with", "flat with", "რამე", "მაჩვენე"]);
   const explicitBeds = bedsIn(q, false) !== undefined;
   const followUp = !!ctx.wish && has(q, REFINE);
   // A question about the area ("Is the metro close? I have kids") is answered, not searched.
   const areaQuestion = has(q, ["სკოლ", "მეტრო", "ახლოს", "ტრანსპორტ", "მაღაზი", "school", "metro", "nearby", "close by", "transport", "mall", "shop", "distance", "how far"]);
   const familyOnly = !wantSearch && !explicitBeds && Object.keys(wish).length === 1 && !!wish.beds && has(q, FAMILY);
-  const newSearch = isWish(wish) && (wantSearch || explicitBeds);
+  // "a sunny flat for a family", "რამე მზიანი ოჯახისთვის": a whole new description, not an addition.
+  const flatNoun = has(q, ["ბინა", "ბინას", "ბინის", "რამე", "flat", "apartment", "a home", "place to live"]);
+  const fullWish = !!wish.beds && Object.keys(wish).length >= 2;
+  const newSearch = isWish(wish) && !followUp && (wantSearch || explicitBeds || flatNoun || fullWish);
   // "Block 4 floor 7", "show me block 4": a place on the model, not a search.
   const placeOnly = isWish(wish) && !explicitBeds && Object.keys(wish).every((k) => k === "block" || k === "minFloor" || k === "maxFloor");
   const navAsk = placeOnly && !has(q, ["მიპოვ", "მოძებნ", "find", "search", "looking for", "something"]);
@@ -701,10 +727,34 @@ export function reply(question: string, ctx: Ctx): Reply {
   // An apartment by number, a floor by name.
   const num = q.match(/(?:ბინა|ბინის|ბინას|apartment|apt|flat|unit|№|#)\s*(?:n|№|#)?\s*(\d{3,4})/)?.[1] ?? (searchy ? undefined : q.match(/\b(\d{3,4})\b(?!\s*(?:m|მ|კვ|sq))/)?.[1]);
   if (num) {
-    const b = blockIn(q) ?? ctx.place.block;
-    const hits = UNITS.filter((u) => String(u.number) === num && (!b || u.block === b));
+    const said = blockIn(q);
+    const b = said ?? ctx.place.block;
+    let hits = UNITS.filter((u) => String(u.number) === num && (!b || u.block === b));
+    // "apartment 1401" while Block 4 (12 floors) is open: look in the other blocks.
+    const elsewhere = !hits.length && !!b && !said;
+    if (elsewhere) hits = UNITS.filter((u) => String(u.number) === num);
+    if (!hits.length)
+      return {
+        text: b
+          ? L(`Block ${b.slice(1)} has no apartment ${num}.`, `მე-${b.slice(1)} ბლოკში ბინა ${num} არ არის.`)
+          : L(`We have no apartment ${num}. Apartment numbers start with the floor: 701 is on floor 7.`, `ბინა ${num} არ გვაქვს. ბინის ნომერი სართულით იწყება: 701 მე-7 სართულზეა.`),
+        chips: [C.find],
+      };
     if (hits.length === 1)
       return { text: L(`Here is apartment ${hits[0].number} in Block ${hits[0].block.slice(1)}.`, `აი, ბინა ${hits[0].number}, მე-${hits[0].block.slice(1)} ბლოკი.`), act: { type: "go", place: placeOf(hits[0]) } };
+    if (elsewhere && hits.length) {
+      const nb = blockById(b!)!;
+      const list = [...new Set(hits.map((u) => u.block.slice(1)))];
+      const and = (xs: string[], w: string) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} ${w} ${xs[xs.length - 1]}` : xs[0]);
+      return {
+        text: L(
+          `Block ${nb.n} has ${nb.floors} floors, so it has no apartment ${num}. There is one in Block${list.length > 1 ? "s" : ""} ${and(list, "and")}.`,
+          `მე-${nb.n} ბლოკი ${nb.floors}-სართულიანია, ამიტომ ბინა ${num} მასში არ არის. ასეთი ბინა არის ${and(list.map((n) => `მე-${n}`), "და")} ბლოკში.`,
+        ),
+        cards: hits.slice(0, 3).map((u) => u.id),
+        all: hits.length > 3 ? hits.map((u) => u.id) : undefined,
+      };
+    }
     if (hits.length > 1)
       return { text: L(`There is an apartment ${num} in several blocks. Which one?`, `ბინა ${num} რამდენიმე ბლოკშია. რომელი გაინტერესებთ?`), cards: hits.slice(0, 3).map((u) => u.id), all: hits.length > 3 ? hits.map((u) => u.id) : undefined };
   }
@@ -717,7 +767,7 @@ export function reply(question: string, ctx: Ctx): Reply {
     return { text: L("", ""), act: { type: "go", place: { level: "block", project: "varketili", block: bl } }, gesture: "point" };
   }
   // A block that does not exist ("block 5").
-  if (!bl && /(?:ბლოკ|კორპუს|block|building)\S*\s*(?:#|№|n)?\s*\d|\d\s*(?:-?ე\s*|th\s*)?(?:ბლოკ|კორპუს|block)/.test(q))
+  if (!bl && /(?:ბლოკ|კორპუს|block|building)\S*\s*(?:#|№|n)?\s*\d|\d\s*(?:-?ე\s*|th\s*)?(?:ბლოკ|კორპუს|block)/.test(notBlockIn(q).rest))
     return {
       text: L("SEU Varketili has Blocks 2, 3, 4, 6, 7, 8 and 9. Which one shall I show you?", "SEU ვარკეთილში არის მე-2, მე-3, მე-4, მე-6, მე-7, მე-8 და მე-9 ბლოკები. რომელი გაჩვენოთ?"),
       chips: [C.find, C.when],
@@ -732,7 +782,7 @@ export function reply(question: string, ctx: Ctx): Reply {
     if (r) return resultReply(r, lang);
   }
   // A new search starts from scratch: nothing is kept from the last one.
-  if (isWish(wish) && !familyOnly && !(areaQuestion && !wantSearch && !explicitBeds) && (wantSearch || wish.beds || wish.view || wish.sun || wish.minArea || wish.maxArea || wish.minFloor || wish.maxFloor)) return resultReply(wish, lang);
+  if (isWish(wish) && !familyOnly && !(areaQuestion && !wantSearch && !explicitBeds) && (wantSearch || wish.beds || wish.view || wish.sun || wish.minArea || wish.maxArea || wish.minFloor || wish.maxFloor || wish.notBlock)) return resultReply(wish, lang);
 
   if (has(q, ["როდის", "ჩაბარ", "დასრულ", "მშენებლობ", "ვადა", "when", "handover", "hand over", "finished", "complete", "ready", "deadline", "move in"])) {
     const b = ctx.place.block ? blockById(ctx.place.block) : undefined;
