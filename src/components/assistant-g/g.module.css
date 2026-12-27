@@ -204,6 +204,10 @@
   color: var(--ink);
 }
 /* On a phone a long label wraps instead of running off the screen (it is also kept inside it). */
+/* The label of what you point at stays above the sun control, the phone and the top bar. */
+.hoverLabel {
+  z-index: 7;
+}
 .mobile .hoverLabel > span {
   white-space: normal;
   width: max-content;
@@ -232,6 +236,9 @@
   z-index: 5;
 }
 .brand {
+  color: inherit !important;
+  text-decoration: none;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -352,14 +359,17 @@
 }
 .skip {
   position: absolute;
-  right: 24px;
-  bottom: 24px;
-  min-height: 44px;
-  padding: 0 22px;
+  left: 50%;
+  bottom: 14vh;
+  transform: translateX(-50%);
+  min-height: 48px;
+  padding: 0 28px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--ink);
+  background: rgba(255, 255, 255, 0.95);
   font-weight: 700;
+  font-size: 16px;
+  box-shadow: 0 10px 26px rgba(29, 35, 33, 0.18);
 }
 .notify {
   position: absolute;
@@ -486,6 +496,41 @@
   color: #fff !important;
 }
 
+.sunPill {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 6px 18px rgba(29, 35, 33, 0.14);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mobile .sunPill {
+  left: 8px;
+  bottom: calc(var(--sheet-h) + 8px);
+}
+.sunClose {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-size: 14px;
+}
+.mobile .sun .sunClose {
+  order: 3;
+}
+
 /* ---------- the phone ---------- */
 
 .phone {
@@ -605,7 +650,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: linear-gradient(160deg, #8fae9a, #5c7a68);
+  background: linear-gradient(160deg, #5c7a68, #3f5a4b);
   color: #fff;
   font-weight: 800;
   font-size: 16px;
@@ -872,7 +917,8 @@
 }
 .facts {
   display: grid;
-  grid-template-columns: auto 1fr;
+  /* Labels as wide as they need, up to 40 %, so a long label ("საცხოვრებელი") does not squeeze the values. */
+  grid-template-columns: fit-content(40%) 1fr;
   gap: 3px 10px;
   margin: 0;
   font-size: 13px;
@@ -895,6 +941,7 @@
 }
 .ucard header p {
   margin: 2px 0 0;
+  text-wrap: balance;
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -950,8 +997,16 @@
   font-size: 13px;
   font-weight: 700;
 }
-.ubtns button:first-child {
+.ubtns .ubtnMain {
   grid-column: 1 / -1;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff !important;
+}
+.ubtns .ubtnMain:hover {
+  background: #000;
+}
+.ubtns .ubtnSun {
   background: #fdf3d6;
   border-color: #e9cf85;
 }
@@ -1065,9 +1120,14 @@
   height: 44px;
   padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(29, 35, 33, 0.3);
+  border: 1px solid #7d8480;
   background: var(--paper);
   font-size: 15px;
+  text-overflow: ellipsis;
+}
+.composer input::placeholder {
+  color: rgba(29, 35, 33, 0.7);
+  opacity: 1;
 }
 .send {
   flex: none;
@@ -1266,12 +1326,17 @@
 .mobile .sun .seasons {
   order: 4;
   width: 100%;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  display: grid;
+  /* Each chip as wide as its word, the spare room shared out: "გაზაფხული" fits at 360. */
+  grid-template-columns: repeat(4, auto);
 }
 .mobile .sun .seasonBtn {
   min-height: 30px;
+  padding: 0 4px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
 }
 .mobile .notify {
   left: 8px;

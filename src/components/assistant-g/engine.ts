@@ -116,7 +116,9 @@ const wordHas = (q: string, s: string) => {
     if (s.length === 4) return KA_END_4.test(rest);
     // A long Georgian stem is the word itself with any ending: "ფასდაკლებები", "იპოთეკას", "მეტროსთან", "დამირეკავთ",
     // but not a surname built on it: "ბარათაშვილი", "მზიანიძე".
-    return !/(?:შვილ|ძე$|ძის$|ძეს$|ია$|ავა$|უა$|ანი$)/.test(rest);
+    // Also not a surname or name like "ბარათელი", "მზიანა", "ვასილისა".
+    if (rest === "ა" && /[ნს]$/.test(s)) return false;
+    return !/(?:შვილ|ძე$|ძის$|ძეს$|ია$|ავა$|უა$|ანი$|ელი$|ელს$|ოვი$|ოვა$)/.test(rest);
   };
   return q.trim().split(" ").some((w) => w.startsWith(s) && ok(w.slice(s.length)));
 };
@@ -146,6 +148,8 @@ const C = {
 } satisfies Record<string, Chip>;
 export const CHIPS = C;
 
+/** A whole search typed at once, offered as a chip so visitors see they can write it the way they'd say it. */
+const EXAMPLE_SEARCH: Chip = { label: L("2 bedrooms, high floor, sea view", "2 საძინებელი, მაღალი სართული, ზღვის ხედი") };
 const bedChips = (): Chip[] => [
   { label: L("Studio", "სტუდიო") },
   { label: L("1 bedroom", "1 საძინებელი") },
@@ -462,7 +466,13 @@ function resultReply(w: Wish, lang: Lang): Reply {
   const n = found.length;
   const words = wishWords(w, lang);
   const top = Math.min(3, n);
-  const lit = exact && n > 24 ? L(" The first 24 are lit on the model.", " პირველი 24 მაკეტზე ავანთე.") : L(" They are lit on the model too.", " მაკეტზეც ავანთე.");
+  // Which ones light up on the model: all of them (up to 24), so the copy says so, not just "the best 3".
+  const lit =
+    exact && n > 24
+      ? L(" The first 24 are lit on the model.", " პირველი 24 მაკეტზე ავანთე.")
+      : exact && n > 3
+        ? L(` All ${n} are lit on the model.`, ` ${n}-ვე მაკეტზე ავანთე.`)
+        : L(" They are lit on the model too.", " მაკეტზეც ავანთე.");
   const text = exact
     ? L(
         `I found ${n}${words ? ` (${words})` : ""}. ${n > 3 ? "Here are the best 3." : n > 1 ? "Here they are." : "Here it is."}${lit.en}`,
@@ -705,7 +715,8 @@ export function reply(question: string, ctx: Ctx): Reply {
   // Waiting for the number of bedrooms: "2 bedrooms", or just "3".
   if (ctx.awaiting === "bedrooms") {
     const beds = bedsIn(q) ?? bareBeds(q);
-    if (beds) return resultReply({ ...(ctx.wish ?? {}), beds }, lang);
+    // "2 bedrooms, high floor, sea view" typed as the answer: the whole description counts, not just the bedrooms.
+    if (beds) return resultReply({ ...(ctx.wish ?? {}), ...wishIn(q), beds }, lang);
   }
   if (words.length <= 3) {
     if (ctx.offer && YES.includes(words[0])) return { text: L("Here you are.", "აი, ინებეთ."), act: ctx.offer };
@@ -872,10 +883,11 @@ export function reply(question: string, ctx: Ctx): Reply {
   // Projects by name.
   if (has(q, ["green", "გრინ", "იარდ"])) return goProject("green-yard");
   // "ვასილის", not "ვასილ": the name Vasili (ვასილი, Vasil) is not the project.
-  if (has(q, ["ვასილის", "vasilis"])) return goProject("vasilisko");
+  // Read as whole words (the name step), only the full name is the project: "Vasilis", "ვასილისა" are names.
+  if (has(q, wholeWords ? ["ვასილისკო", "vasilisko"] : ["ვასილის", "vasilis"])) return goProject("vasilisko");
   if (has(q, ["ვარკეთ", "varket"])) return goProject("varketili");
   if (has(q, ["პროექტ", "მაკეტ", "project", "model", "showroom"])) return { text: T.projects, act: { type: "go", place: { level: "room" } }, gesture: "present", chips: [C.find, C.visit] };
-  if (has(q, ["ბინ", "ყიდ", "შეძენ", "იყიდება", "apartment", "flat", "buy", "for sale", "home"]) || wantSearch) return { text: T.askBeds, chips: bedChips(), awaiting: "bedrooms", wish: {} };
+  if (has(q, ["ბინ", "ყიდ", "შეძენ", "იყიდება", "apartment", "flat", "buy", "for sale", "home"]) || wantSearch) return { text: T.askBeds, chips: [...bedChips(), EXAMPLE_SEARCH], awaiting: "bedrooms", wish: {} };
   if (has(q, ["გამარჯ", "სალამ", "hello", "hi", "hey", "good morning", "good afternoon"])) return { text: T.hello, chips: [C.projects, C.find, C.visit], offer: { type: "go", place: { level: "room" } } };
 
   return { text: T.unknown, form: "call" };
