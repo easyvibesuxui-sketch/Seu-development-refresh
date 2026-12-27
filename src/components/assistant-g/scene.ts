@@ -1179,8 +1179,10 @@ export class ShowroomScene {
       };
       if (g.t >= 1) this.glide = null;
     }
-    // Floors lift away or settle back.
-    if (Math.abs(this.lift.k - this.lift.target) > 0.0005) {
+    // Floors lift away or settle back. Going up a level, they wait until the camera has pulled out,
+    // so the upper floors never come down through the camera.
+    const waitForCamera = this.lift.target === 0 && !!this.glide && this.glide.t < 0.6;
+    if (Math.abs(this.lift.k - this.lift.target) > 0.0005 && !waitForCamera) {
       this.lift.k += Math.sign(this.lift.target - this.lift.k) * Math.min(Math.abs(this.lift.target - this.lift.k), raw / (this.reduced ? 0.01 : 0.9));
       this.applyLift();
       if (this.lift.k <= 0.001 && this.lift.target === 0) {
