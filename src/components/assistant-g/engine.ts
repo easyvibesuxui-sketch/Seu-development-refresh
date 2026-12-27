@@ -686,6 +686,19 @@ function dayIn(q: string): { day?: string; note?: Line } {
 const YES = ["კი", "დიახ", "ჰო", "კარგი", "მაჩვენე", "გაჩვენე", "yes", "yeah", "yep", "sure", "ok", "okay", "please", "go on"];
 const NO = ["არა", "no", "nope", "not now"];
 
+/**
+ * Extra knowledge a page variant may add (the Blender version sets it; /assistant-g/ never does).
+ * Asked "early" (before price, mortgage, parking), "mid" (after apartments, searches and places,
+ * before the general answers) and "late" (instead of "I'd rather not guess"). Not asked at the name
+ * step's whole-word reading, so names are recognised exactly as in G.
+ */
+export type ExtraKnowledge = (stage: "early" | "mid" | "late", question: string, ctx: Ctx) => Reply | null;
+let extra: ExtraKnowledge | null = null;
+export const setExtraKnowledge = (f: ExtraKnowledge | null) => {
+  extra = f;
+};
+const ask = (stage: "early" | "mid" | "late", question: string, ctx: Ctx) => (extra && !wholeWords ? extra(stage, question, ctx) : null);
+
 export function reply(question: string, ctx: Ctx): Reply {
   const q = norm(question);
   const words = q.trim().split(" ");
@@ -718,6 +731,8 @@ export function reply(question: string, ctx: Ctx): Reply {
     return { text: L("These are the apartments you saved.", "ეს ბინები შეინახეთ."), cards: ctx.shortlist.slice(0, 6), chips: [C.list, C.visit] };
   }
 
+  const early = ask("early", question, ctx);
+  if (early) return early;
   if (has(q, ["იპოთეკ", "mortgage", "tbc", "თიბისი"])) return { text: T.mortgage, chips: [C.call, C.visit] };
   if (has(q, ["ფას", "ღირ", "განვადებ", "ფასდაკ", "ბიუჯეტ", "გადახდ", "იაფ", "ძვირ", "price", "cost", "how much", "cheap", "expensive", "instal", "installment", "instalment", "discount", "budget", "afford", "$", "₾", "usd", "gel", "dollar", "ლარ", "დოლარ"]))
     return { text: T.price, form: "call" };
@@ -835,6 +850,8 @@ export function reply(question: string, ctx: Ctx): Reply {
   }
   // A new search starts from scratch: nothing is kept from the last one.
   if (isWish(wish) && !familyOnly && !(areaQuestion && !wantSearch && !explicitBeds) && (wantSearch || wish.beds || wish.view || wish.sun || wish.minArea || wish.maxArea || wish.minFloor || wish.maxFloor || wish.notBlock)) return resultReply(wish, lang);
+  const mid = ask("mid", question, ctx);
+  if (mid) return mid;
 
   if (has(q, ["როდის", "ჩაბარ", "დასრულ", "მშენებლობ", "ვადა", "when", "handover", "hand over", "finished", "complete", "ready", "deadline", "move in"])) {
     const b = ctx.place.block ? blockById(ctx.place.block) : undefined;
@@ -867,7 +884,7 @@ export function reply(question: string, ctx: Ctx): Reply {
   if (has(q, ["ბინ", "ყიდ", "შეძენ", "იყიდება", "apartment", "flat", "buy", "for sale", "home"]) || wantSearch) return { text: T.askBeds, chips: bedChips(), awaiting: "bedrooms", wish: {} };
   if (has(q, ["გამარჯ", "სალამ", "hello", "hi", "hey", "good morning", "good afternoon"])) return { text: T.hello, chips: [C.projects, C.find, C.visit], offer: { type: "go", place: { level: "room" } } };
 
-  return { text: T.unknown, form: "call" };
+  return ask("late", question, ctx) ?? { text: T.unknown, form: "call" };
 }
 
 /** The same reply, but every keyword must be a whole word (with its usual ending). Used at the name step. */

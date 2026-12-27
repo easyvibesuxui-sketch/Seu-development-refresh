@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import AssistantG from "@/components/assistant-g/AssistantG";
+import BlenderG from "@/components/assistant-g-blender/BlenderG";
 import { blenderMetadata } from "@/components/assistant-g-blender/share";
 
 export const metadata: Metadata = blenderMetadata("ka");
@@ -8,5 +8,5 @@ export const metadata: Metadata = blenderMetadata("ka");
 // Same visit, texts and answers as /assistant-g/; only the room, the models, the furniture and Mariam differ,
 // and going back lives in the chat instead of the top bar.
 export default function AssistantGBlenderPage() {
-  return <AssistantG variant="blender" />;
+  return <BlenderG />;
 }
