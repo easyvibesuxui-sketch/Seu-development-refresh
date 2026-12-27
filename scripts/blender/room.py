@@ -376,7 +376,8 @@ def cull(ob, name):
 
 if "bake" in A:
     big = int(os.environ.get("ROOM_BAKE_BIG", "4096"))  # 2048 bakes ~4x faster on the 4-CPU server
-    groups = [("floor", big, 64), ("shell", big, 40), ("furniture", 2048, 64), ("outside", 512, 12)]
+    furn = int(os.environ.get("ROOM_BAKE_FURN", "2048"))  # lower it when the box is short of RAM
+    groups = [("floor", big, 64), ("shell", big, 40), ("furniture", furn, 64), ("outside", 512, 12)]
     only = [g for g in groups if g[0] in A] or groups
     obs, paths = {}, {}
     for name, size, samples in only:
@@ -385,10 +386,16 @@ if "bake" in A:
         unwrap(ob, margin=0.003 if name != "outside" else 0.01)
         obs[name] = ob
     # Bake every group with the original materials in place, then swap them for the bakes.
+    # ROOM_REUSE="floor,shell" keeps those groups' earlier bakes from SCRATCH (resume after a killed bake;
+    # the unwrap above is deterministic for unchanged geometry).
+    reuse = {s for s in os.environ.get("ROOM_REUSE", "").split(",") if s}
     for name, size, samples in only:
+        paths[name] = os.path.join(SCRATCH, f"room_{name}.webp")
+        if name in reuse and os.path.exists(paths[name]):
+            print("REUSED", name, flush=True)
+            continue
         img = bake(obs[name], size, samples=samples, name=f"room_{name}")
         img = denoise(img)
-        paths[name] = os.path.join(SCRATCH, f"room_{name}.webp")
         save_display(img, paths[name], exposure=-0.2)
         print("BAKED", name, flush=True)
     for name, _, _ in only:
