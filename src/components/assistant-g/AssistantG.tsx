@@ -93,7 +93,12 @@ function introName(text: string): string | null {
   return n && !NOT_NAMES.has(n.toLowerCase()) ? capName(n) : null;
 }
 
-const LANG_PATH: Record<Lang, string> = { ka: "/assistant-g/", en: "/en/assistant-g/" };
+/** "drawn": everything drawn in code (/assistant-g/); "blender": the same visit with Blender-made 3D assets (/assistant-g-blender/). */
+export type GVariant = "drawn" | "blender";
+const PATHS: Record<GVariant, Record<Lang, string>> = {
+  drawn: { ka: "/assistant-g/", en: "/en/assistant-g/" },
+  blender: { ka: "/assistant-g-blender/", en: "/en/assistant-g-blender/" },
+};
 const now = () => {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -107,7 +112,8 @@ function voiceKey(text: string): string | null {
   return RECORDED.has(h) ? h : null;
 }
 
-export default function AssistantG() {
+export default function AssistantG({ variant = "drawn" }: { variant?: GVariant } = {}) {
+  const LANG_PATH = PATHS[variant];
   const path = usePathname();
   const [lang, setLang] = useState<Lang>(() => langOf(path));
   const [stage, setStage] = useState<Stage>("door");
@@ -190,7 +196,7 @@ export default function AssistantG() {
   useEffect(() => {
     let alive = true;
     let sc: ShowroomScene | null = null;
-    import("./scene").then(({ ShowroomScene, webglAvailable }) => {
+    (variant === "blender" ? import("@/components/assistant-g-blender/scene") : import("./scene")).then(({ ShowroomScene, webglAvailable }) => {
       if (!alive || !canvasRef.current) return;
       if (!webglAvailable()) return setGl(false);
       try {
@@ -217,7 +223,7 @@ export default function AssistantG() {
       sc?.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [variant]);
 
   // Remember the visit in this browser.
   useEffect(() => {
@@ -404,7 +410,7 @@ export default function AssistantG() {
       if (items.length) mariam(items);
       if (r.then) post(r.then, l);
     },
-    [go, mariam, runAct],
+    [go, mariam, runAct, LANG_PATH],
   );
 
   const ask = useCallback(
@@ -675,7 +681,11 @@ export default function AssistantG() {
     if (!audioRef.current) {
       const a = new Audio();
       a.preload = "auto";
-      a.addEventListener("playing", () => sceneRef.current && (sceneRef.current.mariam.talking = true));
+      a.addEventListener("playing", () => {
+        if (!sceneRef.current) return;
+        sceneRef.current.mariam.voice = a;
+        sceneRef.current.mariam.talking = true;
+      });
       a.addEventListener("pause", () => sceneRef.current && (sceneRef.current.mariam.talking = false));
       a.addEventListener("ended", () => sceneRef.current && (sceneRef.current.mariam.talking = false));
       audioRef.current = a;
