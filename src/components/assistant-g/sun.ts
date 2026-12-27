@@ -138,10 +138,29 @@ export function sunSentence(u: Unit, season: Season, lang: Lang, now = new Date(
       ? `${lead} ამ ბინაში პირდაპირი მზე არ შედის: ფანჯრები ჩრდილოეთისკენაა. სამაგიეროდ, შუქი თანაბარია მთელი დღე.`
       : `${lead} this apartment gets no direct sun: its windows face north. The light is soft and even all day.`;
   const best = found.sort((a, b) => sunMinutes(b.s) - sunMinutes(a.s))[0];
-  const from = hhmm(round15(best.s[0].from));
-  const to = hhmm(round15(best.s[best.s.length - 1].to));
-  if (lang === "ka") return `${lead} ${KA_ROOM_GEN[best.k] ?? ROOM[best.k].ka} პირდაპირი მზე ${from}-დან ${to}-მდე შედის.`;
-  return `${lead} the ${ROOM[best.k].en.toLowerCase()} gets direct sun from ${from} to ${to}.`;
+  // Separate sun periods stay separate (a north flat with early and late sun is not sunny all day).
+  const parts = roundedSpans(best.s);
+  if (lang === "ka") {
+    const list = parts.map((p) => `${hhmm(p.from)}-დან ${hhmm(p.to)}-მდე`);
+    const joined = list.length > 1 ? `${list.slice(0, -1).join(", ")} და ${list[list.length - 1]}` : list[0];
+    return `${lead} ${KA_ROOM_GEN[best.k] ?? ROOM[best.k].ka} პირდაპირი მზე ${joined} შედის.`;
+  }
+  const list = parts.map((p) => `${hhmm(p.from)} to ${hhmm(p.to)}`);
+  const joined = list.length > 1 ? `${list.slice(0, -1).join(", ")} and from ${list[list.length - 1]}` : list[0];
+  return `${lead} the ${ROOM[best.k].en.toLowerCase()} gets direct sun from ${joined}.`;
+}
+
+/** Spans rounded to 15 minutes; periods that touch after rounding (gap under 30 min) are joined. */
+export function roundedSpans(spans: SunSpan[]): SunSpan[] {
+  const out: SunSpan[] = [];
+  for (const s of spans) {
+    const r = { from: round15(s.from), to: round15(s.to) };
+    if (r.to <= r.from) r.to = r.from + 15;
+    const last = out[out.length - 1];
+    if (last && r.from - last.to < 30) last.to = Math.max(last.to, r.to);
+    else out.push(r);
+  }
+  return out;
 }
 
 /** Morning and evening sun of the living room on the equinox, for "morning sun" searches. */

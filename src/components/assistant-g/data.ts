@@ -189,6 +189,20 @@ function roomsFor(bedrooms: number, total: number, rand: () => number) {
   return rooms;
 }
 
+/** One balcony figure everywhere (the unit's open area) and indoor rooms that add up to the living area. */
+function fitRooms(rooms: { kind: RoomKind; area: number }[], living: number, open: number) {
+  const r = (n: number) => Math.round(n * 10) / 10;
+  const indoor = rooms.filter((x) => x.kind !== "balcony");
+  const sum = indoor.reduce((a, x) => a + x.area, 0);
+  const k = sum ? living / sum : 1;
+  const out = rooms.map((x) => ({ kind: x.kind, area: x.kind === "balcony" ? open : r(x.area * k) }));
+  // Put the rounding remainder on the living room so the list adds up exactly.
+  const drift = r(living - out.filter((x) => x.kind !== "balcony").reduce((a, x) => a + x.area, 0));
+  const lr = out.find((x) => x.kind === "living");
+  if (lr && drift) lr.area = r(lr.area + drift);
+  return out;
+}
+
 function build(): Unit[] {
   const out: Unit[] = [];
   for (const block of BLOCKS) {
@@ -214,7 +228,7 @@ function build(): Unit[] {
           openArea,
           status,
           views: viewsFor(slot, floor),
-          rooms: roomsFor(layout.bedrooms, layout.total, rand),
+          rooms: fitRooms(roomsFor(layout.bedrooms, layout.total, rand), Math.round((layout.total - openArea) * 10) / 10, openArea),
           facing: slot < 4 ? "N" : "S",
           end: slot === 0 || slot === 4 ? "W" : slot === 3 || slot === 6 ? "E" : null,
         });

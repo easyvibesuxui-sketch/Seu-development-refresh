@@ -272,6 +272,13 @@ const isWish = (w: Wish) => Object.keys(w).length > 0;
 function refine(q: string, prev: Wish, last: Unit[]): Wish | null {
   const w: Wish = { ...prev };
   let changed = false;
+  // Absolute words first ("with a balcony to the south"), then the relative ones, so "უფრო მაღლა"
+  // and "უფრო დიდი" move from the last results instead of jumping to a fixed floor or size.
+  const more = wishIn(q);
+  if (isWish(more)) {
+    Object.assign(w, more);
+    changed = true;
+  }
   if (has(q, ["უფრო მაღ", "მაღლა", "higher", "upper"])) {
     w.minFloor = Math.max(prev.minFloor ?? 2, (last.length ? Math.min(...last.map((u) => u.floor)) : 6) + 2);
     delete w.maxFloor;
@@ -292,20 +299,19 @@ function refine(q: string, prev: Wish, last: Unit[]): Wish | null {
     delete w.minArea;
     changed = true;
   }
-  if (has(q, ["მხოლოდ", "only", "just "])) {
+  if (has(q, ONLY)) {
     const b = blockIn(q);
     if (b) {
       w.block = b;
       changed = true;
     }
   }
-  const more = wishIn(q);
-  if (isWish(more)) {
-    Object.assign(w, more);
-    changed = true;
-  }
   return changed ? w : null;
 }
+
+const ONLY = ["მხოლოდ", "only", "just "];
+/** Words that mark a short follow-up to the last search rather than a new one. */
+const FOLLOW_UP = [...ONLY, "უფრო", "მაღლა", "დაბლა", "ასევე", "თან ", "higher", "lower", "bigger", "larger", "smaller", "more space", "also", " too ", " with ", " and "];
 
 function passes(u: Unit, w: Wish) {
   const b = blockById(u.block)!;
@@ -442,7 +448,7 @@ function aboutUnit(q: string, u: Unit, lang: Lang): Reply | null {
       ? `ბინა ${u.number} ${main}ისკენ იყურება${end ? `, ბოლოში კი ${end}ისკენაც` : ""}. ხედები: ${views}.`
       : `Apartment ${u.number} faces ${main}${end ? `, and also ${end} at its end` : ""}. Views: ${views}.`;
   };
-  if (has(q, ["მზე", "მზიან", "sun", "bright", "light", "დილ", "საღამ", "morning", "evening"])) {
+  if (has(q, ["მზე", "მზიან", "sun", "sunny", "sunlight", "sunshine", "sunrise", "sunset", "bright", "light", "დილ", "საღამ", "morning", "evening"])) {
     const season = seasonIn(q) ?? "today";
     if (has(q, ["დილ", "morning"]) || has(q, ["საღამ", "evening"])) {
       const morning = has(q, ["დილ", "morning"]);
@@ -471,8 +477,16 @@ function aboutUnit(q: string, u: Unit, lang: Lang): Reply | null {
         chips: [C.similar, C.visit],
       };
     }
+    // Add the winter line only when it says something new (in December "today" and "winter" are the same).
+    const two = (l: Lang) => {
+      const a = sunSentence(u, season, l);
+      if (season === "winter") return a;
+      const w = sunSentence(u, "winter", l);
+      const body = (s: string) => s.replace(/^(Today|In winter|დღეს|ზამთარში)\s*/, "");
+      return body(a) === body(w) ? a : `${a} ${w}`;
+    };
     return {
-      text: L(`${sunSentence(u, season, "en")} ${season !== "winter" ? sunSentence(u, "winter", "en") : ""}`.trim(), `${sunSentence(u, season, "ka")} ${season !== "winter" ? sunSentence(u, "winter", "ka") : ""}`.trim()),
+      text: L(two("en"), two("ka")),
       act: { type: "sun", season },
       chips: [C.similar, C.visit],
     };
@@ -563,7 +577,9 @@ export function reply(question: string, ctx: Ctx): Reply {
 
   // Waiting for the number of bedrooms.
   if (ctx.awaiting === "bedrooms") {
-    const beds = bedsIn(q);
+    const bare = q.trim().match(/^(\d)$/)?.[1];
+    const word: Record<string, number> = { ერთი: 1, ორი: 2, სამი: 3, ოთხი: 3, one: 1, two: 2, three: 3, four: 3 };
+    const beds = bare ? [Math.min(3, +bare)] : word[q.trim()] ? [word[q.trim()]] : bedsIn(q);
     if (beds) return resultReply({ ...(ctx.wish ?? {}), beds }, lang);
   }
   if (words.length <= 3) {
@@ -595,8 +611,16 @@ export function reply(question: string, ctx: Ctx): Reply {
     return { text: L("With pleasure. Pick a day and a time:", "სიამოვნებით. აირჩიეთ დღე და დრო:"), form: "visit", day: dayIn(q), gesture: "nod" };
   if (has(q, ["ტელეფ", "ნომერ", "მეილ", "კონტაქტ", "phone", "number", "email", "e-mail", "contact"])) return { text: T.contact, chips: [C.call, C.visit] };
 
+  // A full new search ("something sunny for a family", "a studio in Block 7") starts over; only short
+  // follow-ups ("higher", "only Block 4", "with a balcony to the south") refine the last one.
+  const fresh = wishIn(q);
+  const wantNew = has(q, ["მიპოვ", "მოძებნ", "მინდა", "მჭირდება", "find", "looking for", "search", "want", "need", "show me", "something"]);
+  const notInfra = !has(q, ["მეტრო", "სკოლ", "metro", "school"]);
+  const newSearch =
+    isWish(fresh) && notInfra && ((!!fresh.beds && !has(q, [...ONLY, "ასევე", "also", " too "])) || (wantNew && !has(q, FOLLOW_UP)));
+
   // Questions about the apartment that is open.
-  if (unit) {
+  if (unit && !newSearch) {
     if (has(q, ["მსგავს", "სხვა ვარიანტ", "similar", "alternative", "something like", "anything else like"])) {
       const alt = similar(unit);
       return {
@@ -630,7 +654,7 @@ export function reply(question: string, ctx: Ctx): Reply {
   const bl = blockIn(q);
   const flm = q.match(/(?:სართულ\S*|floor)\s*(\d{1,2})/)?.[1] ?? q.match(/(\d{1,2})\s*(?:-?ე|st|nd|rd|th)?\s*(?:სართულ|floor)/)?.[1];
   const wantSearch = has(q, ["მიპოვ", "მოძებნ", "მინდა", "მჭირდება", "გაქვთ", "find", "looking for", "search", "want", "need", "show me", "something", "apartment with", "flat with"]);
-  if (bl && !wantSearch && !bedsIn(q)) {
+  if (bl && !wantSearch && !bedsIn(q) && !(ctx.wish && has(q, ONLY))) {
     const b = blockById(bl)!;
     if (flm && +flm >= 2 && +flm <= b.floors) return { text: L(`Floor ${flm} of Block ${b.n}.`, `მე-${b.n} ბლოკის მე-${flm} სართული.`), act: { type: "go", place: { level: "floor", project: "varketili", block: bl, floor: +flm } } };
     return {
@@ -643,8 +667,11 @@ export function reply(question: string, ctx: Ctx): Reply {
   // Parking first, so "parking" is never read as a park view.
   if (has(q, ["პარკინგ", "ავტოსადგომ", "მანქან", "გარაჟ", "parking", "garage", " car "])) return { text: T.parking, chips: [C.call] };
 
+  if (has(q, ["მეტრო", "სკოლ", "metro", "school", "how far", "distance"]) && !wantNew) return { text: T.infrastructure, chips: [C.find] };
+
   // Search, or refining the last search.
   const last = (ctx.lastResults ?? []).map((id) => unitById(id)).filter((u): u is Unit => !!u);
+  if (newSearch) return resultReply(fresh, lang);
   if (ctx.wish) {
     const r = refine(q, ctx.wish, last);
     if (r) return resultReply(r, lang);

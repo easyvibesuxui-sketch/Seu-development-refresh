@@ -747,7 +747,8 @@ export default function AssistantG() {
     ctx.current.visit = when;
     sceneRef.current?.gesture("nod");
     const [hh, mm] = v.time.split(":").map(Number);
-    const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm);
+    // The office is in Tbilisi (UTC+4, no daylight saving): write the visit in Tbilisi time for every visitor.
+    const start = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), hh - 4, mm));
     const end = new Date(start.valueOf() + 60 * 60_000);
     const f = (x: Date) => x.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
     const list = shortRef.current.map((id) => unitById(id)).filter(Boolean);
@@ -761,7 +762,7 @@ export default function AssistantG() {
       `DTSTART:${f(start)}`,
       `DTEND:${f(end)}`,
       `SUMMARY:${l === "ka" ? "ვიზიტი SEU Development-ში" : "Visit to SEU Development"}`,
-      `LOCATION:${OFFICE.address.en}`,
+      `LOCATION:${OFFICE.address.en.replace(/([,;\\])/g, "\\$1")}`,
       `DESCRIPTION:${list.length ? (l === "ka" ? "ბინები: " : "Apartments: ") + list.map((u) => u!.number).join(", ") : ""}`,
       "END:VEVENT",
       "END:VCALENDAR",
