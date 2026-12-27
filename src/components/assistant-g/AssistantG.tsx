@@ -17,7 +17,7 @@ import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
 import { langOf } from "@/lib/i18n";
 import { BLOCKS, OFFICE, PROJECTS, SITE, STATUS, VIEW, viewEn, blockById, bedroomsText, handoverText, handoverMid, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
-import { CHIPS, TEXT, bedChips, dayKey, placeOf, reply as engineReply, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
+import { CHIPS, TEXT, bedChips, dayKey, fromDayKey, placeOf, reply as engineReply, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
 import { daylight, hhmm, nowMinutes, seasonDate, sunAt, sunSentence, type Season } from "./sun";
 import Phone, { DAY_FMT, type Msg, type SheetMode } from "./Phone";
 import { PlanSvg, PrintSheet } from "./Plan";
@@ -222,6 +222,14 @@ export default function AssistantG() {
       localStorage.setItem(STORE, JSON.stringify({ ...mem, name: name || mem.name, shortlist, last: place.level === "room" ? mem.last : place, call: ctx.current.call ?? mem.call, visit: ctx.current.visit ?? mem.visit }));
     } catch {}
   }, [stage, name, shortlist, place]);
+
+  // A booked call or visit lives only in ctx, so it is written at once (no state change triggers the effect above).
+  const remember = (patch: Pick<Memory, "call" | "visit">) => {
+    try {
+      const mem: Memory = JSON.parse(localStorage.getItem(STORE) ?? "{}");
+      localStorage.setItem(STORE, JSON.stringify({ ...mem, ...patch }));
+    } catch {}
+  };
 
   /* ---------------- voice ---------------- */
 
@@ -536,15 +544,15 @@ export default function AssistantG() {
     const sc = sceneRef.current;
     const el = hoverEl.current;
     if (!sc || !el) return;
-    if (hover) sc.anchors.set("hover", { el, pos: hover.pos, clamp: true });
+    if (hover) sc.anchors.set("hover", { el, pos: hover.pos, clamp: true, edge: hover.kind === "model" });
     else sc.anchors.delete("hover");
   }, [hover]);
 
   const anchorRef = useCallback(
-    (key: string, pos: THREE_Vec) => (el: HTMLElement | null) => {
+    (key: string, pos: THREE_Vec, edge = false) => (el: HTMLElement | null) => {
       const sc = sceneRef.current;
       if (!sc) return;
-      if (el) sc.anchors.set(key, { el, pos });
+      if (el) sc.anchors.set(key, { el, pos, edge });
       else sc.anchors.delete(key);
     },
     [],
@@ -806,6 +814,7 @@ export default function AssistantG() {
     if (v.name) setName(v.name);
     const nm = v.name || nameRef.current;
     ctx.current.call = v.when;
+    remember({ call: v.when });
     mariam([{ text: l === "ka" ? `გმადლობთ${nm ? `, ${nm}` : ""}! კონსულტანტი დაგირეკავთ — ${v.when.toLowerCase()}.` : `Thank you${nm ? `, ${nm}` : ""}! A consultant will call you ${v.when.toLowerCase()}.` }]);
   };
 
@@ -813,9 +822,10 @@ export default function AssistantG() {
     setMessages((list) => list.map((m) => (m.id === msgId ? { ...m, done: true } : m)));
     const l = langRef.current;
     if (v.name) setName(v.name);
-    const d = visitDays().find((x) => dayKey(x) === v.day) ?? new Date(v.day);
+    const d = visitDays().find((x) => dayKey(x) === v.day) ?? fromDayKey(v.day);
     const when = `${DAY_FMT(d, l)}, ${v.time}`;
     ctx.current.visit = when;
+    remember({ visit: when });
     sceneRef.current?.gesture("nod");
     const [hh, mm] = v.time.split(":").map(Number);
     // The visit is at the office in Tbilisi: its hour is Tbilisi time, whatever the visitor's clock says.
@@ -891,12 +901,14 @@ export default function AssistantG() {
             {targets.map((t) => (
               <button
                 key={t.key}
-                ref={anchorRef(t.key, t.pos)}
+                ref={anchorRef(t.key, t.pos, t.kind === "model")}
                 type="button"
                 className={`${s.hit} ${t.kind === "unit" ? s.hitUnit : ""} ${t.kind === "unit" ? s["st_" + unitById(t.id)!.status] : ""} ${t.kind === "unit" ? tagShift(unitById(t.id)!.slot) : ""}`}
                 aria-label={labelFor(t, lang)}
                 onFocus={() => sceneRef.current?.hoverTarget(t)}
                 onBlur={() => sceneRef.current?.hoverTarget(null)}
+                onMouseEnter={(e) => e.currentTarget.dataset.edge !== undefined && sceneRef.current?.hoverTarget(t)}
+                onMouseLeave={(e) => e.currentTarget.dataset.edge !== undefined && sceneRef.current?.hoverTarget(null)}
                 onClick={() => pick(t)}
               >
                 {t.kind === "unit" && (

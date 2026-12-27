@@ -10,7 +10,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { withBase } from "@/data/projects";
 import { BLOCKS, CONDITION, ROOM, STATUS, VIEW, blockById, handoverText, projectById, unitById, bedroomsText, type Lang, type Line, type ProjectId, type Unit } from "./data";
-import { dayKey, visitDays, type Chip } from "./engine";
+import { dayKey, fromDayKey, visitDays, type Chip } from "./engine";
 import s from "./g.module.css";
 
 export type Msg = {
@@ -170,7 +170,15 @@ export default function Phone(p: Props) {
         <div className={s.who}>
           <strong>{lang === "ka" ? "მარიამი" : "Mariam"}</strong>
           <span>
-            <i className={s.dot} aria-hidden /> {p.typing ? t(UI.typing, lang) : `SEU Development · ${t(UI.online, lang)}`}
+            <i className={s.dot} aria-hidden />{" "}
+            {p.typing ? (
+              t(UI.typing, lang)
+            ) : (
+              <>
+                <span className={s.co}>SEU Development · </span>
+                {t(UI.online, lang)}
+              </>
+            )}
           </span>
           {p.mobile && p.sheet === "peek" && lastMariam?.text && <span className={s.peekLine}>{lastMariam.text}</span>}
         </div>
@@ -496,7 +504,9 @@ const DAY_FMT = (d: Date, lang: Lang) =>
   lang === "ka" ? `${KA_DAYS[d.getDay()]}, ${d.getDate()} ${KA_MONTHS[d.getMonth()]}` : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
 function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: string; onVisit: Props["onVisit"] }) {
-  const days = visitDays();
+  // A day she picked from the question (e.g. the Saturday after a holiday) may lie past the seven chips: add it.
+  const base = visitDays();
+  const days = msg.day && !base.some((d) => dayKey(d) === msg.day) ? [...base, fromDayKey(msg.day)] : base;
   const [day, setDay] = useState(msg.day && days.some((d) => dayKey(d) === msg.day) ? msg.day : "");
   const [time, setTime] = useState("");
   const [err, setErr] = useState("");

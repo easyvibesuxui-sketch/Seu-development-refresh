@@ -69,7 +69,7 @@ export class ShowroomScene {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(45, 1, 0.01, 200);
   mariam = new Mariam();
-  anchors = new Map<string, { el: HTMLElement; pos: THREE.Vector3; always?: boolean; clamp?: boolean }>();
+  anchors = new Map<string, { el: HTMLElement; pos: THREE.Vector3; always?: boolean; clamp?: boolean; edge?: boolean }>();
 
   private canvas: HTMLCanvasElement;
   private ev: SceneEvents;
@@ -1196,9 +1196,20 @@ export class ShowroomScene {
     const v = new THREE.Vector3();
     const w = this.size.w;
     const h = this.size.h;
-    for (const { el, pos, clamp } of this.anchors.values()) {
+    for (const { el, pos, clamp, edge } of this.anchors.values()) {
       v.copy(pos).project(this.camera);
-      const off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2;
+      let off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2;
+      // Another project's model out of view (e.g. SEU Varketili from the Vasilisko zoom): its hit area waits at the
+      // nearest screen edge, so pointing there, or Tab + Enter, still switches to it.
+      const atEdge = !!edge && (off || Math.abs(v.x) > 0.92 || Math.abs(v.y) > 0.8);
+      if (atEdge) {
+        if (v.z > 1) v.set(-v.x, -v.y, 0);
+        const k = Math.max(Math.abs(v.x) / 0.92, Math.abs(v.y) / 0.8, 1);
+        v.set(v.x / k, v.y / k, 0);
+        off = false;
+      }
+      if (atEdge) el.dataset.edge = "";
+      else delete el.dataset.edge;
       el.style.visibility = off ? "hidden" : "";
       if (off) continue;
       let x = ((v.x + 1) / 2) * w;

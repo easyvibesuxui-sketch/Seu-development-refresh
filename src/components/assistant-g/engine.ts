@@ -617,19 +617,54 @@ export function visitDays(now = new Date()): Date[] {
 }
 export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-function dayIn(q: string): string | undefined {
-  const days = visitDays();
-  if (has(q, ["ხვალ", "tomorrow"])) return days[0] ? dayKey(days[0]) : undefined;
-  for (let i = 0; i < 7; i++) {
-    const en = DAYS_EN[i];
-    // "შაბათ" sits inside the other weekday names: test it as a word start.
-    const ka = i === 6 ? / შაბათ/.test(q) : q.includes(DAYS_KA[i]);
-    if (q.includes(en) || ka) {
-      const d = days.find((x) => x.getDay() === i);
-      return d ? dayKey(d) : undefined;
-    }
+/** "2027-01-09" back to a local Date at midnight (new Date("2027-01-09") would be UTC midnight, a day early west of London). */
+export function fromDayKey(k: string): Date {
+  const [y, m, d] = k.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+const WEEKDAY_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const WEEKDAY_KA = ["კვირა", "ორშაბათი", "სამშაბათი", "ოთხშაბათი", "ხუთშაბათი", "პარასკევი", "შაბათი"];
+const MONTH_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTH_KA = ["იანვარი", "თებერვალი", "მარტი", "აპრილი", "მაისი", "ივნისი", "ივლისი", "აგვისტო", "სექტემბერი", "ოქტომბერი", "ნოემბერი", "დეკემბერი"];
+const longDay = (d: Date): Line => L(`${WEEKDAY_EN[d.getDay()]} ${d.getDate()} ${MONTH_EN[d.getMonth()]}`, `${WEEKDAY_KA[d.getDay()]}, ${d.getDate()} ${MONTH_KA[d.getMonth()]}`);
+const isWorkday = (d: Date) => d.getDay() !== 0 && !isHoliday(d);
+
+/** The day a visit question names, and a note when that day is closed (Sunday, public holiday). */
+function dayIn(q: string): { day?: string; note?: Line } {
+  const today = tbilisiToday();
+  if (has(q, ["ხვალ", "tomorrow"])) {
+    const t = new Date(today);
+    t.setDate(t.getDate() + 1);
+    if (isWorkday(t)) return { day: dayKey(t) };
+    const next = visitDays()[0];
+    return {
+      day: dayKey(next),
+      note: L(`Tomorrow the office is closed${isHoliday(t) ? " (public holiday)" : ""}. The next working day is ${longDay(next).en}; I have picked it for you.`, `ხვალ ოფისი დაკეტილია${isHoliday(t) ? " (უქმე დღეა)" : ""}. უახლოესი სამუშაო დღეა ${longDay(next).ka}, ის მოვნიშნე.`),
+    };
   }
-  return undefined;
+  for (let i = 0; i < 7; i++) {
+    // "შაბათ" sits inside the other weekday names, and "კვირა" also means "week": test them as whole words.
+    const ka = i === 6 ? /(^| )შაბათ/.test(q) : i === 0 ? /(^| )კვირას?($| )/.test(q) : q.includes(DAYS_KA[i]);
+    if (!q.includes(DAYS_EN[i]) && !ka) continue;
+    if (i === 0) return { note: L("The office is closed on Sundays. Pick another day:", "კვირას ოფისი დაკეტილია. აირჩიეთ სხვა დღე:") };
+    // The first such weekday after today; if it is a holiday, the one after it.
+    const first = new Date(today);
+    do first.setDate(first.getDate() + 1);
+    while (first.getDay() !== i);
+    if (!isHoliday(first)) return { day: dayKey(first) };
+    const next = new Date(first);
+    do next.setDate(next.getDate() + 7);
+    while (isHoliday(next));
+    return {
+      day: dayKey(next),
+      note: L(
+        `${longDay(first).en} is a public holiday and the office is closed. The next ${WEEKDAY_EN[i]} is ${next.getDate()} ${MONTH_EN[next.getMonth()]}; I have picked it for you. Choose a time:`,
+        `${longDay(first).ka} უქმე დღეა და ოფისი დაკეტილია. შემდეგი ${WEEKDAY_KA[i]} არის ${next.getDate()} ${MONTH_KA[next.getMonth()]}, ის მოვნიშნე. აირჩიეთ დრო:`,
+      ),
+    };
+  }
+  return {};
 }
 
 /* ---------------- the engine ---------------- */
@@ -674,7 +709,10 @@ export function reply(question: string, ctx: Ctx): Reply {
     return { text: T.price, form: "call" };
   if (has(q, ["დამირეკ", "გადმომირეკ", "დამიკავშირდ", "call me", "call back", "ring me"])) return { text: L("Of course. Where and when shall we call you?", "რა თქმა უნდა. სად და როდის დაგირეკოთ?"), form: "call" };
   if (has(q, ["ვიზიტ", "შეხვედრ", "მოსვლ", "მოვიდე", "მოვალ", "გესტუმრ", "ნახვა შემიძლია", "ვნახო", "visit", "appointment", "come by", "come in", "can i come", "meet", "can i see", "see it in person", "see it today", "viewing"]))
-    return { text: L("With pleasure. Pick a day and a time:", "სიამოვნებით. აირჩიეთ დღე და დრო:"), form: "visit", day: dayIn(q), gesture: "nod" };
+  {
+    const { day, note } = dayIn(q);
+    return { text: note ?? (day ? L("With pleasure. I have picked the day; choose a time:", "სიამოვნებით. დღე მოვნიშნე, აირჩიეთ დრო:") : L("With pleasure. Pick a day and a time:", "სიამოვნებით. აირჩიეთ დღე და დრო:")), form: "visit", day, gesture: "nod" };
+  }
   if (has(q, ["ტელეფ", "ნომერ", "მეილ", "კონტაქტ", "phone", "number", "email", "e-mail", "contact"])) return { text: T.contact, chips: [C.call, C.visit] };
 
   // What kind of message is this: a new search, a follow-up to the last one, or a question?

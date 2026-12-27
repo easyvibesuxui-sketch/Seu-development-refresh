@@ -87,6 +87,11 @@
 .hit:focus-visible {
   outline: none;
 }
+/* A model out of view waits at the screen edge: there it takes the pointer itself (the 3D pick cannot reach it). */
+.hit[data-edge]::before {
+  pointer-events: auto;
+  cursor: pointer;
+}
 .hit:focus-visible::before {
   outline: 3px solid var(--accent-ink);
   box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.8);
@@ -543,6 +548,14 @@
   min-width: 0;
   display: grid;
   line-height: 1.25;
+  container-type: inline-size;
+}
+/* Where "SEU Development · online" does not fit (saved-list counter shown), the company name steps out whole
+   instead of being cut: "● online". */
+@container (max-width: 190px) {
+  .co {
+    display: none;
+  }
 }
 .who strong {
   font-size: 15px;
