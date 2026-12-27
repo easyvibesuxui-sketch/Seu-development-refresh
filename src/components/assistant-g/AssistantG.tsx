@@ -54,7 +54,7 @@ const UI = {
   notify: L("Mariam, SEU Development", "მარიამი, SEU Development"),
   title: L("SEU Development showroom", "SEU Development-ის შოურუმი"),
   sceneLabel: L("The showroom with the project models", "შოურუმი პროექტების მაკეტებით"),
-  night: L("Evening on the model", "საღამო მაკეტზე"),
+  night: L("Evening", "საღამო"),
 };
 
 const LANG_PATH: Record<Lang, string> = { ka: "/assistant-g/", en: "/en/assistant-g/" };
@@ -374,7 +374,9 @@ export default function AssistantG() {
           const nm = clean.charAt(0).toUpperCase() + clean.slice(1);
           setName(nm);
           nameRef.current = nm;
-          mariam([{ text: l === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, lang: l }, { text: l === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+          // A name is not a language choice: many Georgians type theirs in Latin letters.
+          const nl = (/[Ⴀ-ჿ]/.test(clean) ? "ka" : langRef.current) as Lang;
+          mariam([{ text: nl === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, lang: nl }, { text: nl === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: nl, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
           return;
         }
       }

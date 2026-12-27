@@ -501,6 +501,12 @@
   font-size: 12px;
   color: var(--muted);
 }
+/* One line, even when the saved-list counter takes room in the header. */
+.who > span:not(.peekLine) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dot {
   display: inline-block;
   width: 8px;

@@ -444,6 +444,10 @@ function CallForm({ msg, lang, name, onCall }: { msg: Msg; lang: Lang; name: str
   return (
     <form
       className={s.form}
+      // The error clears as soon as the number is valid, not only on the next Send.
+      onInput={(e) => {
+        if (err && digits(String(new FormData(e.currentTarget).get("phone") ?? "")) >= 9) setErr("");
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -490,6 +494,9 @@ function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: s
   return (
     <form
       className={s.form}
+      onInput={(e) => {
+        if (err === t(UI.phoneHelp, lang) && digits(String(new FormData(e.currentTarget).get("phone") ?? "")) >= 9) setErr("");
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -503,7 +510,10 @@ function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: s
         <legend>{t(UI.day, lang)}</legend>
         <div className={s.chips}>
           {days.map((d) => (
-            <button key={dayKey(d)} type="button" className={s.chip} aria-pressed={day === dayKey(d)} onClick={() => setDay(dayKey(d))}>
+            <button key={dayKey(d)} type="button" className={s.chip} aria-pressed={day === dayKey(d)} onClick={() => {
+                setDay(dayKey(d));
+                if (time && err === t(UI.pick, lang)) setErr("");
+              }}>
               {DAY_FMT(d, lang)}
             </button>
           ))}
@@ -513,7 +523,10 @@ function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: s
         <legend>{t(UI.hour, lang)}</legend>
         <div className={s.chips}>
           {HOURS.map((h) => (
-            <button key={h} type="button" className={s.chip} aria-pressed={time === h} onClick={() => setTime(h)}>
+            <button key={h} type="button" className={s.chip} aria-pressed={time === h} onClick={() => {
+                setTime(h);
+                if (day && err === t(UI.pick, lang)) setErr("");
+              }}>
               {h}
             </button>
           ))}

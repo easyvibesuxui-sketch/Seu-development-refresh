@@ -603,8 +603,9 @@ export class ShowroomScene {
         m.visible = id === block && f === floor && this.detail ? false : !(above && hide);
       }
       const top = parts.floors.length - 1;
-      parts.roof.position.y = top * STOREY + 0.2 + (on && floor < top ? dy : 0);
-      parts.roof.visible = !(on && hide && floor < top);
+      // The roof sits above every floor, so it lifts for the top floor too.
+      parts.roof.position.y = top * STOREY + 0.2 + (on ? dy : 0);
+      parts.roof.visible = !(on && hide);
       if (parts.crane) parts.crane.visible = !on;
       const move = (im: THREE.InstancedMesh, list: THREE.Matrix4[], fl: number[]) => {
         const m = new THREE.Matrix4();
@@ -1164,6 +1165,7 @@ export class ShowroomScene {
     this.fovNow = Math.abs(ft - this.fovNow) < 0.01 || this.reduced ? ft : this.fovNow + (ft - this.fovNow) * Math.min(1, raw * 3);
     this.poseCamera();
     this.mariam.update(dt);
+    this.keepMariamClear(raw);
     this.applySun(dt);
     if (this.needsHover && !this.pointer.down) {
       this.needsHover = false;
@@ -1172,6 +1174,36 @@ export class ShowroomScene {
     this.renderer.render(this.scene, this.camera);
     this.updateAnchors();
   };
+
+  /** Zoomed in on a model, Mariam fades out while she stands between the camera and it. */
+  private keepMariamClear(dt: number) {
+    let want = 1;
+    if (this.place.level !== "room" && !this.intro) {
+      const rect = (box: THREE.Box3) => {
+        const r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+        const v = new THREE.Vector3();
+        for (let i = 0; i < 8; i++) {
+          v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(this.camera);
+          r.x0 = Math.min(r.x0, v.x);
+          r.x1 = Math.max(r.x1, v.x);
+          r.y0 = Math.min(r.y0, v.y);
+          r.y1 = Math.max(r.y1, v.y);
+        }
+        return r;
+      };
+      const focus = this.focusBox();
+      const her = new THREE.Box3().setFromObject(this.mariam.root);
+      const a = rect(focus);
+      const b = rect(her);
+      const overlap = b.x0 < a.x1 && b.x1 > a.x0 && b.y0 < a.y1 && b.y1 > a.y0;
+      const cam = this.camera.position;
+      const nearer = her.getCenter(new THREE.Vector3()).distanceTo(cam) < focus.getCenter(new THREE.Vector3()).distanceTo(cam);
+      if (overlap && nearer) want = 0;
+    }
+    const now = this.mariam.alpha;
+    const next = this.reduced ? want : now + Math.sign(want - now) * Math.min(Math.abs(want - now), dt * 4);
+    this.mariam.setAlpha(next);
+  }
 
   private updateAnchors() {
     const v = new THREE.Vector3();

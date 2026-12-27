@@ -537,17 +537,63 @@ export function similar(u: Unit): Unit[] {
 const DAYS_EN = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const DAYS_KA = ["კვირ", "ორშაბათ", "სამშაბათ", "ოთხშაბათ", "ხუთშაბათ", "პარასკევ", "შაბათ"];
 
-/** The visit days on offer: the next seven working days (the office is closed on Sundays). */
+/** Orthodox Easter Sunday (Gregorian date) for a year between 1900 and 2099. */
+function orthodoxEaster(y: number): Date {
+  const a = y % 4;
+  const b = y % 7;
+  const c = y % 19;
+  const d = (19 * c + 15) % 30;
+  const e = (2 * a + 4 * b - d + 34) % 7;
+  const month = Math.floor((d + e + 114) / 31);
+  const day = ((d + e + 114) % 31) + 1;
+  // Julian date + 13 days = Gregorian.
+  return new Date(y, month - 1, day + 13);
+}
+
+/** Georgian public holidays: the office is closed, so no visits are offered. */
+export function isHoliday(d: Date): boolean {
+  const md = `${d.getMonth() + 1}-${d.getDate()}`;
+  const fixed = ["1-1", "1-2", "1-7", "1-19", "3-3", "3-8", "4-9", "5-9", "5-12", "5-26", "8-28", "10-14", "11-23"];
+  if (fixed.includes(md)) return true;
+  const easter = orthodoxEaster(d.getFullYear());
+  // Good Friday, Holy Saturday, Easter Sunday and Easter Monday.
+  for (let k = -2; k <= 1; k++) {
+    const x = new Date(easter.getFullYear(), easter.getMonth(), easter.getDate() + k);
+    if (x.getMonth() === d.getMonth() && x.getDate() === d.getDate()) return true;
+  }
+  return false;
+}
+
+/** Today's date in Tbilisi (UTC+4, no daylight saving), whatever the visitor's clock zone. */
+function tbilisiToday(now: Date): Date {
+  const t = new Date(now.getTime() + 4 * 3600 * 1000);
+  return new Date(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate());
+}
+
+/** The visit days on offer: the next seven working days in Tbilisi (closed on Sundays and public holidays). */
 export function visitDays(now = new Date()): Date[] {
   const out: Date[] = [];
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const d = tbilisiToday(now);
   while (out.length < 7) {
     d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 0) out.push(new Date(d));
+    if (d.getDay() !== 0 && !isHoliday(d)) out.push(new Date(d));
   }
   return out;
 }
 export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Does the question name a weekday that falls on a public holiday in the coming week? */
+function namedHoliday(q: string): boolean {
+  const d = tbilisiToday(new Date());
+  for (let k = 0; k < 7; k++) {
+    d.setDate(d.getDate() + 1);
+    const i = d.getDay();
+    if (i === 0) continue; // "კვირა" is also "week"; the office is closed on Sundays anyway.
+    const ka = i === 6 ? / შაბათ/.test(q) : q.includes(DAYS_KA[i]);
+    if ((q.includes(DAYS_EN[i]) || ka || (k === 0 && has(q, ["ხვალ", "tomorrow"]))) && isHoliday(d)) return true;
+  }
+  return false;
+}
 
 function dayIn(q: string): string | undefined {
   const days = visitDays();
@@ -608,7 +654,14 @@ export function reply(question: string, ctx: Ctx): Reply {
     return { text: T.price, form: "call" };
   if (has(q, ["დამირეკ", "გადმომირეკ", "დამიკავშირდ", "call me", "call back", "ring me"])) return { text: L("Of course. Where and when shall we call you?", "რა თქმა უნდა. სად და როდის დაგირეკოთ?"), form: "call" };
   if (has(q, ["ვიზიტ", "შეხვედრ", "მოსვლ", "მოვიდე", "მოვალ", "გესტუმრ", "visit", "appointment", "come by", "come in", "can i come", "meet"]))
-    return { text: L("With pleasure. Pick a day and a time:", "სიამოვნებით. აირჩიეთ დღე და დრო:"), form: "visit", day: dayIn(q), gesture: "nod" };
+  {
+    const day = dayIn(q);
+    const closed = !day && namedHoliday(q);
+    const text = closed
+      ? L("That day is a public holiday and the office is closed. Pick another day and a time:", "ის დღე უქმეა და ოფისი დაკეტილია. აირჩიეთ სხვა დღე და დრო:")
+      : L("With pleasure. Pick a day and a time:", "სიამოვნებით. აირჩიეთ დღე და დრო:");
+    return { text, form: "visit", day, gesture: "nod" };
+  }
   if (has(q, ["ტელეფ", "ნომერ", "მეილ", "კონტაქტ", "phone", "number", "email", "e-mail", "contact"])) return { text: T.contact, chips: [C.call, C.visit] };
 
   // A full new search ("something sunny for a family", "a studio in Block 7") starts over; only short

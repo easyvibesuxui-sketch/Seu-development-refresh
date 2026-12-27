@@ -170,6 +170,32 @@ export class Mariam {
     if (at) this.pointAt.copy(at);
   }
 
+  private mats: THREE.Material[] | null = null;
+  alpha = 1;
+
+  /** Fades her in or out (0..1), e.g. when she would stand between the camera and a model. */
+  setAlpha(a: number) {
+    if (Math.abs(a - this.alpha) < 0.002) return;
+    this.alpha = a;
+    if (!this.mats) {
+      const set = new Set<THREE.Material>();
+      this.root.traverse((o) => {
+        if (o instanceof THREE.Mesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => set.add(m));
+      });
+      this.mats = [...set];
+    }
+    const see = a < 0.999;
+    for (const m of this.mats) {
+      if (m.transparent !== see) {
+        m.transparent = see;
+        m.needsUpdate = true;
+      }
+      m.opacity = a;
+      m.depthWrite = a > 0.5;
+    }
+    this.root.visible = a > 0.02;
+  }
+
   update(dt: number) {
     this.t += dt;
     const r = this.root;
