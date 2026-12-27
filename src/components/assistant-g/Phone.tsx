@@ -48,7 +48,7 @@ type Props = {
   onSheet: (m: SheetMode) => void;
   onOpen: (open: boolean) => void;
   onSend: (text: string) => void;
-  onChip: (c: Chip) => void;
+  onChip: (c: Chip, lang?: Lang) => void;
   onUnit: (id: string) => void;
   onSave: (id: string) => void;
   onSun: (id: string) => void;
@@ -221,10 +221,11 @@ export default function Phone(p: Props) {
               </div>
             )}
             {m.chips && m === p.messages[p.messages.length - 1] && !p.typing && (
-              <div className={s.chips}>
+              <div className={s.chips} lang={m.lang}>
+                {/* Chips speak the language of the message they answer. */}
                 {m.chips.map((c, i) => (
-                  <button key={i} type="button" className={s.chip} onClick={() => p.onChip(c)}>
-                    {t(c.label, lang)}
+                  <button key={i} type="button" className={s.chip} onClick={() => p.onChip(c, m.lang)}>
+                    {t(c.label, m.lang)}
                   </button>
                 ))}
               </div>
@@ -455,7 +456,17 @@ function CallForm({ msg, lang, name, onCall }: { msg: Msg; lang: Lang; name: str
       <label htmlFor={`${id}n`}>{t(UI.name, lang)}</label>
       <input id={`${id}n`} name="name" defaultValue={name} autoComplete="name" />
       <label htmlFor={`${id}p`}>{t(UI.phone, lang)}</label>
-      <input id={`${id}p`} name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+995 5__ __ __ __" aria-invalid={!!err} aria-describedby={err ? `${id}e` : undefined} />
+      <input
+        id={`${id}p`}
+        name="phone"
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
+        placeholder="+995 5__ __ __ __"
+        aria-invalid={!!err}
+        aria-describedby={err ? `${id}e` : undefined}
+        onChange={(e) => err && digits(e.target.value) >= 9 && setErr("")}
+      />
       <fieldset>
         <legend>{t(UI.when, lang)}</legend>
         <div className={s.chips}>
@@ -478,14 +489,21 @@ function CallForm({ msg, lang, name, onCall }: { msg: Msg; lang: Lang; name: str
   );
 }
 
-const DAY_FMT = (d: Date, lang: Lang) => d.toLocaleDateString(lang === "ka" ? "ka-GE" : "en-GB", { weekday: "short", day: "numeric", month: "short" });
+const KA_DAYS = ["კვი", "ორშ", "სამ", "ოთხ", "ხუთ", "პარ", "შაბ"];
+const KA_MONTHS = ["იან", "თებ", "მარ", "აპრ", "მაი", "ივნ", "ივლ", "აგვ", "სექ", "ოქტ", "ნოე", "დეკ"];
+/** "Mon 28 Dec" / "ორშ, 28 დეკ": own Georgian names, so phones without Georgian date data still read right. */
+const DAY_FMT = (d: Date, lang: Lang) =>
+  lang === "ka" ? `${KA_DAYS[d.getDay()]}, ${d.getDate()} ${KA_MONTHS[d.getMonth()]}` : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
 function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: string; onVisit: Props["onVisit"] }) {
   const days = visitDays();
   const [day, setDay] = useState(msg.day && days.some((d) => dayKey(d) === msg.day) ? msg.day : "");
   const [time, setTime] = useState("");
   const [err, setErr] = useState("");
+  const [phoneOk, setPhoneOk] = useState(false);
   const id = useId();
+  // The message goes as soon as what it asks for is fixed.
+  const shown = err === t(UI.pick, lang) && day && time ? "" : err === t(UI.phoneHelp, lang) && phoneOk ? "" : err;
   if (msg.done) return <p className={s.formDone}>✓ {t(UI.sentForm, lang)}</p>;
   return (
     <form
@@ -522,10 +540,10 @@ function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: s
       <label htmlFor={`${id}n`}>{t(UI.name, lang)}</label>
       <input id={`${id}n`} name="name" defaultValue={name} autoComplete="name" />
       <label htmlFor={`${id}p`}>{t(UI.phone, lang)}</label>
-      <input id={`${id}p`} name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+995 5__ __ __ __" aria-invalid={!!err} />
-      {err && (
+      <input id={`${id}p`} name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+995 5__ __ __ __" aria-invalid={!!shown} onChange={(e) => setPhoneOk(digits(e.target.value) >= 9)} />
+      {shown && (
         <p className={s.err} role="alert">
-          {err}
+          {shown}
         </p>
       )}
       <button type="submit" className={s.primary}>

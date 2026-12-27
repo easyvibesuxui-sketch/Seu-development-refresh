@@ -16,7 +16,7 @@ import { LINES, freeLine, textVoiceId } from "@/data/assistant";
 import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
 import { langOf } from "@/lib/i18n";
-import { BLOCKS, OFFICE, PROJECTS, STATUS, VIEW, viewEn, blockById, bedroomsText, handoverText, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
+import { BLOCKS, OFFICE, PROJECTS, SITE, STATUS, VIEW, viewEn, blockById, bedroomsText, handoverText, handoverMid, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
 import { CHIPS, TEXT, bedChips, dayKey, placeOf, reply as engineReply, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
 import { daylight, hhmm, nowMinutes, seasonDate, sunAt, sunSentence, type Season } from "./sun";
 import Phone, { DAY_FMT, type Msg, type SheetMode } from "./Phone";
@@ -26,7 +26,7 @@ import s from "./g.module.css";
 
 const RECORDED = new Set<string>(RECORDED_ANSWERS as string[]);
 const VOICE_KEYS = new Set(Object.keys(VOICE));
-const G_VOICE = new Set(["greet-ka", "finished-ka"]);
+const G_VOICE = new Set(["greet-ka"]);
 type Stage = "door" | "intro" | "visit";
 type Memory = { name?: string; shortlist?: string[]; last?: Place; visit?: string; call?: string };
 const STORE = "seu-g-visit";
@@ -54,8 +54,25 @@ const UI = {
   notify: L("Mariam, SEU Development", "მარიამი, SEU Development"),
   title: L("SEU Development showroom", "SEU Development-ის შოურუმი"),
   sceneLabel: L("The showroom with the project models", "შოურუმი პროექტების მაკეტებით"),
-  night: L("Evening on the model", "საღამო მაკეტზე"),
+  night: L("Evening", "საღამო"),
+  dawn: L("Before sunrise", "მზის ამოსვლამდე"),
 };
+
+/** Georgian has no capital letters: only Latin and Cyrillic names get one. */
+const capName = (n: string) => (/^[a-zа-яё]/i.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) : n);
+const NOT_NAMES = new Set(["looking", "interested", "here", "fine", "good", "ok", "okay", "back", "just", "not", "sure", "ready", "new", "buying", "searching", "კარგად", "ცუდად", "აქ", "მზად", "დაინტერესებული"]);
+
+/** "My name is Nika", "I'm Nika", "მე ნიკა ვარ", "ნიკა მქვია": the name, if the message introduces the visitor. */
+function introName(text: string): string | null {
+  const t = text.trim().replace(/[.!]+$/, "");
+  const m =
+    t.match(/^(?:(?:hi|hello|hey)[,!]?\s+)?(?:my name is|my name's|i am|i'm|this is)\s+([\p{L}][\p{L}'-]{1,20})$/iu) ??
+    t.match(/^(?:(?:გამარჯობა|სალამი)[,!]?\s+)?მე\s+([ა-ჰ]{2,20})\s+ვარ$/u) ??
+    t.match(/^(?:(?:გამარჯობა|სალამი)[,!]?\s+)?(?:მქვია|ჩემი სახელია)\s+([\p{L}]{2,20})$/u) ??
+    t.match(/^(?:(?:გამარჯობა|სალამი)[,!]?\s+)?([\p{L}]{2,20})\s+მქვია$/u);
+  const n = m?.[1];
+  return n && !NOT_NAMES.has(n.toLowerCase()) ? capName(n) : null;
+}
 
 const LANG_PATH: Record<Lang, string> = { ka: "/assistant-g/", en: "/en/assistant-g/" };
 const now = () => {
@@ -94,6 +111,8 @@ export default function AssistantG() {
   const [mobile, setMobile] = useState(false);
   const [notify, setNotify] = useState(false);
   const [vh, setVh] = useState(800);
+  const crumbsRef = useRef<HTMLElement>(null);
+  const [crumbsCut, setCrumbsCut] = useState(false);
 
   const sceneRef = useRef<ShowroomScene | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -268,7 +287,7 @@ export default function AssistantG() {
             text:
               l === "ka"
                 ? `ბლოკი ${b.n}: ${b.floors} სართული, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, ჩაბარება: ${handoverText(b, l)}`}. თავისუფალია ${free} ბინა. მიიტანეთ სართულზე და გეტყვით, რა არის თავისუფალი.`
-                : `Block ${b.n}: ${b.floors} floors, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, handover ${handoverText(b, l)}`}. ${free} apartments are free. Point at a floor and I'll tell you what is free on it.`,
+                : `Block ${b.n}: ${b.floors} floors, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, handover ${handoverMid(b, l)}`}. ${free} apartments are free. Point at a floor and I'll tell you what is free on it.`,
           },
         ]);
       } else if (p.level === "floor" && p.block && p.floor) {
@@ -365,20 +384,30 @@ export default function AssistantG() {
     (text: string) => {
       const l = (/[Ⴀ-ჿ]/.test(text) ? "ka" : /[a-z]/i.test(text) ? "en" : langRef.current) as Lang;
       const c = ctx.current;
-      // Her first question: the visitor's name.
-      if (c.awaitingName) {
+      const engineCtx = (lang: Lang): Ctx => ({ lang, name: nameRef.current, wish: c.wish, place: placeRef.current, shortlist: shortRef.current, lastResults: c.last, awaiting: c.awaiting, offer: c.offer });
+      const takeName = (nm: string) => {
         c.awaitingName = false;
+        setName(nm);
+        nameRef.current = nm;
+        // A name is not a choice of language: she keeps the page's language.
+        const pl = langRef.current;
+        mariam([{ text: pl === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, lang: pl }, { text: pl === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: pl, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+      };
+      // "My name is Nika" works at any moment.
+      const intro = introName(text);
+      if (intro) return takeName(intro);
+      const r = engineReply(text, engineCtx(l));
+      // Her first question is the visitor's name, but a question or a goodbye typed instead is answered.
+      if (c.awaitingName && (r.text === TEXT.unknown || r.text === TEXT.hello)) {
         const clean = text.trim().replace(/[.!]+$/, "");
-        const looksLikeName = clean.length <= 30 && clean.split(/\s+/).length <= 3 && !/[?0-9]/.test(clean) && !/(apartment|find|show|book|ბინ|მიპოვ|მაჩვენ|ვიზიტ)/i.test(clean);
-        if (looksLikeName) {
-          const nm = clean.charAt(0).toUpperCase() + clean.slice(1);
-          setName(nm);
-          nameRef.current = nm;
-          mariam([{ text: l === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, lang: l }, { text: l === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        const looksLikeName = clean.length <= 30 && clean.split(/\s+/).length <= 3 && !/[?0-9@]/.test(clean) && !/(apartment|find|show|book|ბინ|მიპოვ|მაჩვენ|ვიზიტ)/i.test(clean);
+        if (looksLikeName && r.text === TEXT.unknown) return takeName(capName(clean));
+        // "Hello": she greets back and asks again.
+        if (r.text === TEXT.hello) {
+          mariam([{ text: l === "ka" ? "გამარჯობა! რა გქვიათ?" : "Hello! What's your name?", lang: l, chips: [{ label: L("Skip", "გამოტოვება") }] }]);
           return;
         }
       }
-      const r = engineReply(text, { lang: l, name: nameRef.current, wish: c.wish, place: placeRef.current, shortlist: shortRef.current, lastResults: c.last, awaiting: c.awaiting, offer: c.offer });
       post(r, l);
     },
     [mariam, post],
@@ -394,25 +423,29 @@ export default function AssistantG() {
   );
 
   const chip = useCallback(
-    (c: Chip) => {
+    (c: Chip, chipLang?: Lang) => {
       activity.current = Date.now();
-      const l = langRef.current;
+      // A chip speaks the language of the message it sits under.
+      const l = chipLang ?? langRef.current;
       push({ from: "me", text: c.label[l], lang: l });
       if (ctx.current.awaitingName && c.label.en === "Skip") {
         ctx.current.awaitingName = false;
-        mariam([{ text: l === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        mariam([{ text: l === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
         return;
       }
+      ctx.current.awaitingName = false;
       if (c.label.en === "Start over") {
         try {
           localStorage.removeItem(STORE);
         } catch {}
         setShortlist([]);
-        mariam([{ text: l === "ka" ? "კარგი, თავიდან დავიწყოთ. რას ეძებთ დღეს?" : "All right, let's start fresh. What are you looking for today?", chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        ctx.current.visit = undefined;
+        ctx.current.call = undefined;
+        mariam([{ text: l === "ka" ? "კარგი, თავიდან დავიწყოთ. რას ეძებთ დღეს?" : "All right, let's start fresh. What are you looking for today?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
         return;
       }
       if (c.act) {
-        if (c.act.type === "form") mariam([{ text: l === "ka" ? (c.act.form === "call" ? "რა თქმა უნდა. სად და როდის დაგირეკოთ?" : "სიამოვნებით. აირჩიეთ დღე და დრო:") : c.act.form === "call" ? "Of course. Where and when shall we call you?" : "With pleasure. Pick a day and a time:" }, { form: c.act.form }]);
+        if (c.act.type === "form") mariam([{ text: l === "ka" ? (c.act.form === "call" ? "რა თქმა უნდა. სად და როდის დაგირეკოთ?" : "სიამოვნებით. აირჩიეთ დღე და დრო:") : c.act.form === "call" ? "Of course. Where and when shall we call you?" : "With pleasure. Pick a day and a time:", lang: l }, { form: c.act.form, lang: l }]);
         else if (c.act.type === "go") go(c.act.place, "chat");
         else runAct(c.act);
         return;
@@ -447,6 +480,7 @@ export default function AssistantG() {
   const pick = useCallback(
     (t: Target) => {
       activity.current = Date.now();
+      ctx.current.awaitingName = false;
       const p = placeRef.current;
       if (t.kind === "model") {
         if (p.level === "project" && p.project === t.id) return;
@@ -484,7 +518,7 @@ export default function AssistantG() {
     const sc = sceneRef.current;
     const el = hoverEl.current;
     if (!sc || !el) return;
-    if (hover) sc.anchors.set("hover", { el, pos: hover.pos });
+    if (hover) sc.anchors.set("hover", { el, pos: hover.pos, clamp: true });
     else sc.anchors.delete("hover");
   }, [hover]);
 
@@ -545,6 +579,7 @@ export default function AssistantG() {
     if (p.level === "unit" && p.unit) mariam([{ text: sunSentence(unitById(p.unit)!, v, langRef.current) }]);
   };
   const night = sunPos.altitude < 0;
+  const nightWord = minutes < 12 * 60 ? UI.dawn : UI.night;
 
   /* ---------------- the visit ---------------- */
 
@@ -557,17 +592,24 @@ export default function AssistantG() {
     const shared = new URLSearchParams(window.location.search).get("list");
     const sharedIds = (shared ?? "").split(",").filter((id) => unitById(id));
     const lastUnit = mem.last?.level === "unit" && mem.last.unit && unitById(mem.last.unit) ? mem.last : null;
-    if (mem.name) {
-      setName(mem.name);
-      nameRef.current = mem.name;
+    // What she remembers from the last visit, also when the name was skipped.
+    ctx.current.visit = mem.visit;
+    ctx.current.call = mem.call;
+    if (mem.name || lastUnit || mem.shortlist?.length) {
+      const nm = mem.name ?? "";
+      if (nm) {
+        setName(nm);
+        nameRef.current = nm;
+      }
+      const hi = l === "ka" ? `კეთილი იყოს თქვენი დაბრუნება${nm ? `, ${nm}` : ""}.` : `Welcome back${nm ? `, ${nm}` : ""}.`;
       if (lastUnit)
         mariam([
           {
-            text: l === "ka" ? `კეთილი იყოს თქვენი დაბრუნება, ${mem.name}. გავაგრძელოთ ბინა ${unitById(lastUnit.unit!)!.number}-დან?` : `Welcome back, ${mem.name}. Shall we continue from apartment ${unitById(lastUnit.unit!)!.number}?`,
+            text: l === "ka" ? `${hi} გავაგრძელოთ ბინა ${unitById(lastUnit.unit!)!.number}-დან?` : `${hi} Shall we continue from apartment ${unitById(lastUnit.unit!)!.number}?`,
             chips: [{ label: L("Yes, continue", "დიახ, გავაგრძელოთ"), act: { type: "go", place: lastUnit } }, { label: L("Start over", "თავიდან დაწყება") }],
           },
         ]);
-      else mariam([{ text: l === "ka" ? `კეთილი იყოს თქვენი დაბრუნება, ${mem.name}. რას ვნახავთ დღეს?` : `Welcome back, ${mem.name}. What shall we look at today?`, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+      else mariam([{ text: l === "ka" ? `${hi} რას ვნახავთ დღეს?` : `${hi} What shall we look at today?`, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
     } else {
       ctx.current.awaitingName = true;
       mariam([
@@ -695,6 +737,17 @@ export default function AssistantG() {
     return () => window.removeEventListener("keydown", k);
   }, [back, printUnit]);
 
+  // The breadcrumb keeps its last part (where you are) in view when the bar is short of room.
+  useEffect(() => {
+    const el = crumbsRef.current;
+    if (!el) return;
+    const id = requestAnimationFrame(() => {
+      el.scrollLeft = el.scrollWidth;
+      setCrumbsCut(el.scrollLeft > 2);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [place, lang, stage, mobile]);
+
   // Printing the floor plan.
   useEffect(() => {
     if (!printUnit) return;
@@ -747,9 +800,11 @@ export default function AssistantG() {
     ctx.current.visit = when;
     sceneRef.current?.gesture("nod");
     const [hh, mm] = v.time.split(":").map(Number);
-    const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm);
+    // The visit is at the office in Tbilisi: its hour is Tbilisi time, whatever the visitor's clock says.
+    const start = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), hh - SITE.utc, mm));
     const end = new Date(start.valueOf() + 60 * 60_000);
     const f = (x: Date) => x.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+    const esc = (x: string) => x.replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
     const list = shortRef.current.map((id) => unitById(id)).filter(Boolean);
     const ics = [
       "BEGIN:VCALENDAR",
@@ -760,9 +815,9 @@ export default function AssistantG() {
       `DTSTAMP:${f(new Date())}`,
       `DTSTART:${f(start)}`,
       `DTEND:${f(end)}`,
-      `SUMMARY:${l === "ka" ? "ვიზიტი SEU Development-ში" : "Visit to SEU Development"}`,
-      `LOCATION:${OFFICE.address.en}`,
-      `DESCRIPTION:${list.length ? (l === "ka" ? "ბინები: " : "Apartments: ") + list.map((u) => u!.number).join(", ") : ""}`,
+      `SUMMARY:${esc(l === "ka" ? "ვიზიტი SEU Development-ში" : "Visit to SEU Development")}`,
+      `LOCATION:${esc(OFFICE.address.en)}`,
+      `DESCRIPTION:${esc(list.length ? (l === "ka" ? "ბინები: " : "Apartments: ") + list.map((u) => u!.number).join(", ") : "")}`,
       "END:VEVENT",
       "END:VCALENDAR",
     ].join("\r\n");
@@ -820,7 +875,7 @@ export default function AssistantG() {
                 key={t.key}
                 ref={anchorRef(t.key, t.pos)}
                 type="button"
-                className={`${s.hit} ${t.kind === "unit" ? s.hitUnit : ""} ${t.kind === "unit" ? s["st_" + unitById(t.id)!.status] : ""}`}
+                className={`${s.hit} ${t.kind === "unit" ? s.hitUnit : ""} ${t.kind === "unit" ? s["st_" + unitById(t.id)!.status] : ""} ${t.kind === "unit" ? tagShift(unitById(t.id)!.slot) : ""}`}
                 aria-label={labelFor(t, lang)}
                 onFocus={() => sceneRef.current?.hoverTarget(t)}
                 onBlur={() => sceneRef.current?.hoverTarget(null)}
@@ -853,9 +908,11 @@ export default function AssistantG() {
 
       {/* Top bar. */}
       <header className={s.top}>
-        <Link className={s.topBtn} href={lang === "ka" ? "/" : "/en/"}>
-          <span aria-hidden>←</span> <span className={s.hideSm}>{tr(UI.site, lang)}</span>
-          <span className={s.sr}>{tr(UI.site, lang)}</span>
+        <Link className={s.topBtn} href={lang === "ka" ? "/" : "/en/"} aria-label={tr(UI.site, lang)}>
+          <span aria-hidden>←</span>{" "}
+          <span className={`${s.hideSm} ${s.hideMd}`} aria-hidden>
+            {tr(UI.site, lang)}
+          </span>
         </Link>
         <span className={s.brand}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -863,7 +920,7 @@ export default function AssistantG() {
           <span>SEU Development</span>
         </span>
         {visiting && (
-          <nav className={s.crumbs} aria-label={tr(UI.where, lang)}>
+          <nav ref={crumbsRef} className={`${s.crumbs} ${crumbsCut ? s.crumbsCut : ""}`} aria-label={tr(UI.where, lang)} onScroll={(e) => setCrumbsCut(e.currentTarget.scrollLeft > 2)}>
             <ol>
               {crumbs.map((c, i) => (
                 <li key={i}>
@@ -881,17 +938,24 @@ export default function AssistantG() {
         )}
         <div className={s.topRight}>
           {visiting && place.level !== "room" && (
-            <button type="button" className={s.topBtn} onClick={() => go({ level: "room" }, "crumb")}>
-              <span className={s.hideSm}>{tr(UI.toRoom, lang)}</span>
-              <span className={s.showSm} aria-hidden>
+            <button type="button" className={s.topBtn} onClick={() => go({ level: "room" }, "crumb")} aria-label={tr(UI.toRoom, lang)}>
+              <span className={`${s.hideSm} ${s.hideMd}`} aria-hidden>
+                {tr(UI.toRoom, lang)}
+              </span>
+              <span className={`${s.showSm} ${s.showMd}`} aria-hidden>
                 ⌂
               </span>
-              <span className={`${s.sr} ${s.showSmSr}`}>{tr(UI.toRoom, lang)}</span>
             </button>
           )}
           {visiting && (
-            <button type="button" className={s.topBtn} onClick={endVisit}>
-              {tr(UI.end, lang)}
+            <button type="button" className={s.topBtn} onClick={endVisit} aria-label={tr(UI.end, lang)}>
+              <span className={s.hideSm} aria-hidden>
+                {tr(UI.end, lang)}
+              </span>
+              {/* On a phone: a door with an arrow out. */}
+              <svg className={s.showSm} aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 16l-4-4 4-4M5 12h11" />
+              </svg>
             </button>
           )}
           <button type="button" className={s.topBtn} aria-pressed={voiceOn} onClick={toggleVoice} aria-label={tr(voiceOn ? UI.voiceOn : UI.voiceOff, lang)}>
@@ -933,14 +997,14 @@ export default function AssistantG() {
         </button>
       )}
 
-      {/* Sun and shadows, on the model when zoomed in. */}
-      {visiting && zoomed && gl && (
+      {/* Sun and shadows, on the model when zoomed in (not while the phone's chat covers the model). */}
+      {visiting && zoomed && gl && !(mobile && sheet === "full") && (
         <section className={s.sun} aria-label={tr(UI.sunTitle, lang)}>
           <div className={s.sunRow}>
             <strong>☀ {tr(UI.sunTitle, lang)}</strong>
             <output className={s.sunTime} aria-live="off">
               {hhmm(minutes)}
-              {night ? ` · ${tr(UI.night, lang)}` : ""}
+              {night ? ` · ${tr(nightWord, lang)}` : ""}
             </output>
           </div>
           <div className={s.sunRow}>
@@ -1014,6 +1078,9 @@ export default function AssistantG() {
 }
 
 type THREE_Vec = import("three").Vector3;
+/** On a phone, neighbouring apartment tags step out of each other's way: every other one in the back
+ * row moves up, every other one in the front row moves down (rows never close in on each other). */
+const tagShift = (slot: number) => (slot < 4 ? (slot % 2 === 0 ? s.tagUp : "") : slot % 2 === 1 ? s.tagDown : "");
 const ROOM_EN: Record<string, string> = { living: "Living room", kitchen: "Kitchen", bedroom: "Bedroom", bathroom: "Bathroom", wc: "WC", hall: "Hall", balcony: "Balcony", storage: "Storage" };
 const ROOM_KA: Record<string, string> = { living: "მისაღები", kitchen: "სამზარეულო", bedroom: "საძინებელი", bathroom: "სააბაზანო", wc: "სველი წერტილი", hall: "დერეფანი", balcony: "აივანი", storage: "სათავსო" };
 export { BLOCKS, PROJECTS, bedChips };

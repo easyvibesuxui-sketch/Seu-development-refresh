@@ -116,8 +116,37 @@ export function sunSpans(u: Unit, day: Date, kind: PlanRoom["kind"] = "living"):
 
 export const sunMinutes = (spans: SunSpan[]) => spans.reduce((a, s) => a + s.to - s.from, 0);
 
-const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(Math.round(m % 60)).padStart(2, "0")}`;
+const hhmm = (m: number) => {
+  const t = Math.round(m);
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+};
 const round15 = (m: number) => Math.round(m / 15) * 15;
+
+/** Spans rounded to the quarter hour; spans that touch after rounding are joined, empty ones dropped. */
+export function roundSpans(spans: SunSpan[]): SunSpan[] {
+  const out: SunSpan[] = [];
+  for (const s of spans) {
+    const from = round15(s.from);
+    const to = round15(s.to);
+    if (to <= from) continue;
+    const prev = out[out.length - 1];
+    if (prev && from <= prev.to) prev.to = Math.max(prev.to, to);
+    else out.push({ from, to });
+  }
+  return out;
+}
+
+/** "from 05:45 to 07:45 and again from 18:15 to 20:30" / "05:45-დან 07:45-მდე და 18:15-დან 20:30-მდე". */
+export function spanWords(spans: SunSpan[], lang: Lang): string {
+  const list = roundSpans(spans);
+  if (lang === "ka") {
+    const parts = list.map((s) => `${hhmm(s.from)}-დან ${hhmm(s.to)}-მდე`);
+    return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} და ${parts[parts.length - 1]}` : (parts[0] ?? "");
+  }
+  const parts = list.map((s) => `from ${hhmm(s.from)} to ${hhmm(s.to)}`);
+  if (parts.length === 2) return `${parts[0]} and again ${parts[1]}`;
+  return parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : (parts[0] ?? "");
+}
 
 const SEASON_WORD: Record<Season, Line> = {
   winter: { en: "In winter", ka: "ზამთარში" },
@@ -127,21 +156,28 @@ const SEASON_WORD: Record<Season, Line> = {
 };
 const KA_ROOM_GEN: Partial<Record<PlanRoom["kind"], string>> = { living: "მისაღებ ოთახში", kitchen: "სამზარეულოში", bedroom: "საძინებელში" };
 
-/** "In winter the living room gets direct sun from 10:30 to 15:00." from the computation. */
-export function sunSentence(u: Unit, season: Season, lang: Lang, now = new Date()): string {
+/** The sentence without its season word: which room gets direct sun, and when. */
+export function sunBody(u: Unit, season: Season, lang: Lang, now = new Date()): string {
   const day = seasonDate(season, now);
   const kinds: PlanRoom["kind"][] = ["living", "bedroom", "kitchen"];
-  const found = kinds.map((k) => ({ k, s: sunSpans(u, day, k) })).filter((x) => x.s.length);
-  const lead = SEASON_WORD[season][lang];
-  if (!found.length)
+  const found = kinds.map((k) => ({ k, s: sunSpans(u, day, k) })).filter((x) => roundSpans(x.s).length);
+  if (!found.length) {
+    if (u.facing === "S")
+      return lang === "ka" ? "ამ ბინაში პირდაპირი მზე არ შედის: ფანჯრებს მეზობელი ბლოკები ჩრდილავს." : "this apartment gets no direct sun: the neighbouring blocks shade its windows.";
     return lang === "ka"
-      ? `${lead} ამ ბინაში პირდაპირი მზე არ შედის: ფანჯრები ჩრდილოეთისკენაა. სამაგიეროდ, შუქი თანაბარია მთელი დღე.`
-      : `${lead} this apartment gets no direct sun: its windows face north. The light is soft and even all day.`;
+      ? "ამ ბინაში პირდაპირი მზე არ შედის: ფანჯრები ჩრდილოეთისკენაა. სამაგიეროდ, შუქი თანაბარია მთელი დღე."
+      : "this apartment gets no direct sun: its windows face north. The light is soft and even all day.";
+  }
   const best = found.sort((a, b) => sunMinutes(b.s) - sunMinutes(a.s))[0];
-  const from = hhmm(round15(best.s[0].from));
-  const to = hhmm(round15(best.s[best.s.length - 1].to));
-  if (lang === "ka") return `${lead} ${KA_ROOM_GEN[best.k] ?? ROOM[best.k].ka} პირდაპირი მზე ${from}-დან ${to}-მდე შედის.`;
-  return `${lead} the ${ROOM[best.k].en.toLowerCase()} gets direct sun from ${from} to ${to}.`;
+  // Separate periods stay separate: a north room with early and late sun is not sunny all day.
+  const when = spanWords(best.s, lang);
+  if (lang === "ka") return `${KA_ROOM_GEN[best.k] ?? ROOM[best.k].ka} პირდაპირი მზე ${when} შედის.`;
+  return `the ${ROOM[best.k].en.toLowerCase()} gets direct sun ${when}.`;
+}
+
+/** "In winter the living room gets direct sun from 10:30 to 15:00." from the computation. */
+export function sunSentence(u: Unit, season: Season, lang: Lang, now = new Date()): string {
+  return `${SEASON_WORD[season][lang]} ${sunBody(u, season, lang, now)}`;
 }
 
 /** Morning and evening sun of the living room on the equinox, for "morning sun" searches. */

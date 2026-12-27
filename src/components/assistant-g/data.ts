@@ -174,18 +174,26 @@ function viewsFor(slot: number, floor: number): ViewId[] {
   return v;
 }
 
-function roomsFor(bedrooms: number, total: number, rand: () => number) {
+/** Rooms of a flat: the balcony is the flat's open area, and the other rooms add up to its living area. */
+function roomsFor(bedrooms: number, total: number, living: number, balcony: number, rand: () => number) {
   const r = (n: number) => Math.round(n * 10) / 10;
-  const rooms: { kind: RoomKind; area: number }[] = [];
+  const raw: { kind: RoomKind; area: number }[] = [];
   const bedroomArea = bedrooms ? (total * 0.42) / bedrooms : 0;
-  for (let i = 0; i < bedrooms; i++) rooms.push({ kind: "bedroom", area: r(bedroomArea * (0.9 + rand() * 0.2)) });
-  rooms.push({ kind: "living", area: r(total * (bedrooms ? 0.22 : 0.5)) });
-  rooms.push({ kind: "kitchen", area: r(total * 0.1) });
-  rooms.push({ kind: "bathroom", area: r(4.2 + rand() * 1.5) });
-  if (bedrooms >= 2) rooms.push({ kind: "wc", area: r(2.1 + rand() * 0.6) });
-  rooms.push({ kind: "hall", area: r(total * 0.07) });
-  rooms.push({ kind: "balcony", area: r(3.5 + rand() * 4) });
-  if (bedrooms >= 3) rooms.push({ kind: "storage", area: r(2 + rand()) });
+  for (let i = 0; i < bedrooms; i++) raw.push({ kind: "bedroom", area: bedroomArea * (0.9 + rand() * 0.2) });
+  raw.push({ kind: "living", area: total * (bedrooms ? 0.22 : 0.5) });
+  raw.push({ kind: "kitchen", area: total * 0.1 });
+  raw.push({ kind: "bathroom", area: 4.2 + rand() * 1.5 });
+  if (bedrooms >= 2) raw.push({ kind: "wc", area: 2.1 + rand() * 0.6 });
+  raw.push({ kind: "hall", area: total * 0.07 });
+  rand(); // the balcony's own size used to be drawn here; kept so every flat keeps its status
+  if (bedrooms >= 3) raw.push({ kind: "storage", area: 2 + rand() });
+  // Scale the indoor rooms to the living area; the living room takes the rounding.
+  const sum = raw.reduce((a, x) => a + x.area, 0);
+  const rooms = raw.map((x) => ({ kind: x.kind, area: r((x.area * living) / sum) }));
+  const lv = rooms.find((x) => x.kind === "living")!;
+  lv.area = r(lv.area + living - rooms.reduce((a, x) => a + x.area, 0));
+  const at = rooms.findIndex((x) => x.kind === "storage");
+  rooms.splice(at < 0 ? rooms.length : at, 0, { kind: "balcony", area: balcony });
   return rooms;
 }
 
@@ -201,6 +209,7 @@ function build(): Unit[] {
         const status: UnitStatus = roll < soldShare ? "sold" : roll < soldShare + 0.14 ? "reserved" : "available";
         rand();
         const openArea = Math.round((3.5 + rand() * 6) * 10) / 10;
+        const livingArea = Math.round((layout.total - openArea) * 10) / 10;
         if (status === "available") rand();
         out.push({
           id: `${block.id}-${number}`,
@@ -210,11 +219,11 @@ function build(): Unit[] {
           slot,
           bedrooms: layout.bedrooms,
           totalArea: layout.total,
-          livingArea: Math.round((layout.total - openArea) * 10) / 10,
+          livingArea,
           openArea,
           status,
           views: viewsFor(slot, floor),
-          rooms: roomsFor(layout.bedrooms, layout.total, rand),
+          rooms: roomsFor(layout.bedrooms, layout.total, livingArea, openArea, rand),
           facing: slot < 4 ? "N" : "S",
           end: slot === 0 || slot === 4 ? "W" : slot === 3 || slot === 6 ? "E" : null,
         });
@@ -348,6 +357,8 @@ export function handoverText(b: Block, lang: Lang): string {
   }
   return lang === "ka" ? "2027 წლის I კვარტლიდან, ზუსტი თარიღი დაზუსტდება" : "From Q1 2027, exact date to be confirmed";
 }
+/** The same, inside a sentence ("handover from Q1 2027, …"). */
+export const handoverMid = (b: Block, lang: Lang) => handoverText(b, lang).replace(/^(From|Completed)\b/, (w) => w.toLowerCase());
 export const blockStatus = (b: Block, lang: Lang) =>
   b.status === "delivered" ? (lang === "ka" ? "დასრულებული" : "completed") : lang === "ka" ? "შენდება" : "under construction";
 

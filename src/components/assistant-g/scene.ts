@@ -69,7 +69,7 @@ export class ShowroomScene {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(45, 1, 0.01, 200);
   mariam = new Mariam();
-  anchors = new Map<string, { el: HTMLElement; pos: THREE.Vector3; always?: boolean }>();
+  anchors = new Map<string, { el: HTMLElement; pos: THREE.Vector3; always?: boolean; clamp?: boolean }>();
 
   private canvas: HTMLCanvasElement;
   private ev: SceneEvents;
@@ -603,8 +603,9 @@ export class ShowroomScene {
         m.visible = id === block && f === floor && this.detail ? false : !(above && hide);
       }
       const top = parts.floors.length - 1;
-      parts.roof.position.y = top * STOREY + 0.2 + (on && floor < top ? dy : 0);
-      parts.roof.visible = !(on && hide && floor < top);
+      // The roof lifts away with the floors above; for the top floor it is the only thing above.
+      parts.roof.position.y = top * STOREY + 0.2 + (on ? dy : 0);
+      parts.roof.visible = !(on && hide);
       if (parts.crane) parts.crane.visible = !on;
       const move = (im: THREE.InstancedMesh, list: THREE.Matrix4[], fl: number[]) => {
         const m = new THREE.Matrix4();
@@ -807,14 +808,31 @@ export class ShowroomScene {
   mariamSpot(project: ProjectId | null): THREE.Vector3 {
     if (!project) return new THREE.Vector3(-1.05, 0, 1.55);
     const t = PROJECTS.find((p) => p.id === project)!.table;
-    if (project === "vasilisko") return new THREE.Vector3(t.x - t.w / 2 - 0.32, 0, t.z + t.d / 2 - 0.05);
-    return new THREE.Vector3(t.x - t.w / 2 - 0.32, 0, t.z + t.d / 2 - 0.05);
+    // Beside the table, level with its middle: next to the model, not between it and the visitor.
+    return new THREE.Vector3(t.x - t.w / 2 - 0.42, 0, t.z + 0.05);
   }
 
   mariamTo(project: ProjectId | null) {
     const to = this.mariamSpot(project);
     const cam = this.camera.position.clone();
-    this.mariam.walkTo(to, new THREE.Vector3(cam.x, 0, cam.z + 2));
+    const face = new THREE.Vector3(cam.x, 0, cam.z + 2);
+    // Around the tables, never through them: step out in front, cross, then step in.
+    const from = this.mariam.root.position.clone();
+    const hitsTable = (a: THREE.Vector3, b: THREE.Vector3) => {
+      for (let i = 1; i < 20; i++) {
+        const p = a.clone().lerp(b, i / 20);
+        for (const pr of PROJECTS) {
+          const t = pr.table;
+          if (Math.abs(p.x - t.x) < t.w / 2 + 0.25 && Math.abs(p.z - t.z) < t.d / 2 + 0.25) return true;
+        }
+      }
+      return false;
+    };
+    if (!hitsTable(from, to)) return this.mariam.walkTo(to, face);
+    const front = Math.max(...PROJECTS.map((p) => p.table.z + p.table.d / 2)) + 0.45;
+    const a = new THREE.Vector3(from.x, 0, Math.max(from.z, front));
+    const b = new THREE.Vector3(to.x, 0, Math.max(to.z, front));
+    this.mariam.walkTo(a, null, () => this.mariam.walkTo(b, null, () => this.mariam.walkTo(to, face)));
   }
 
   gesture(g: "point" | "present" | "nod" | "wave", at?: Target | THREE.Vector3 | string) {
@@ -1164,6 +1182,7 @@ export class ShowroomScene {
     this.fovNow = Math.abs(ft - this.fovNow) < 0.01 || this.reduced ? ft : this.fovNow + (ft - this.fovNow) * Math.min(1, raw * 3);
     this.poseCamera();
     this.mariam.update(dt);
+    this.keepMariamClear();
     this.applySun(dt);
     if (this.needsHover && !this.pointer.down) {
       this.needsHover = false;
@@ -1177,12 +1196,57 @@ export class ShowroomScene {
     const v = new THREE.Vector3();
     const w = this.size.w;
     const h = this.size.h;
-    for (const { el, pos } of this.anchors.values()) {
+    for (const { el, pos, clamp } of this.anchors.values()) {
       v.copy(pos).project(this.camera);
       const off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2;
       el.style.visibility = off ? "hidden" : "";
-      if (!off) el.style.transform = `translate3d(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px, 0)`;
+      if (off) continue;
+      let x = ((v.x + 1) / 2) * w;
+      // A label centred on its point stays inside the screen.
+      const half = clamp ? ((el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0) / 2 : 0;
+      if (half) x = THREE.MathUtils.clamp(x, half + 8, Math.max(half + 8, w - half - 8));
+      el.style.transform = `translate3d(${x}px, ${((1 - v.y) / 2) * h}px, 0)`;
     }
+  }
+
+  /** Mariam steps out of the picture while she would stand between the camera and what is open. */
+  private keepMariamClear() {
+    const root = this.mariam.root;
+    if (this.place.level === "room" || this.atDoor || this.intro) {
+      root.visible = true;
+      return;
+    }
+    const cam = this.camera;
+    const box = this.focusBox();
+    const fr = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(cam);
+      fr.x0 = Math.min(fr.x0, v.x);
+      fr.x1 = Math.max(fr.x1, v.x);
+      fr.y0 = Math.min(fr.y0, v.y);
+      fr.y1 = Math.max(fr.y1, v.y);
+    }
+    // Her outline on screen: feet to head, shoulder to shoulder.
+    const p = root.position;
+    const mr = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    let near = false;
+    const focusDist = cam.position.distanceTo(box.getCenter(new THREE.Vector3()));
+    for (const [dx, dy, dz] of [[-0.3, 0, -0.3], [0.3, 0, 0.3], [-0.3, 1.75, 0.3], [0.3, 1.75, -0.3], [0, 0.9, 0]]) {
+      v.set(p.x + dx, p.y + dy, p.z + dz);
+      if (cam.position.distanceTo(v) < focusDist) near = true;
+      v.project(cam);
+      if (v.z > 1) continue;
+      mr.x0 = Math.min(mr.x0, v.x);
+      mr.x1 = Math.max(mr.x1, v.x);
+      mr.y0 = Math.min(mr.y0, v.y);
+      mr.y1 = Math.max(mr.y1, v.y);
+    }
+    const ox = Math.max(0, Math.min(mr.x1, fr.x1) - Math.max(mr.x0, fr.x0));
+    const oy = Math.max(0, Math.min(mr.y1, fr.y1) - Math.max(mr.y0, fr.y0));
+    // Hidden only if she would cover a real part of it, not just brush a corner of its box.
+    const covers = (ox * oy) / Math.max(1e-6, (fr.x1 - fr.x0) * (fr.y1 - fr.y0)) > 0.06;
+    root.visible = !(near && covers);
   }
 
   dispose() {
