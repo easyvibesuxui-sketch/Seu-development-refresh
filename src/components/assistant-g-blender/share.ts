@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 
 /**
  * Share preview for the Blender test link (AIL-339): title, text and a 1200 x 630 picture of the room with Mariam,
- * with absolute URLs on the test host (override with NEXT_PUBLIC_SHARE_ORIGIN when it moves).
+ * with absolute URLs: the GitHub Pages site when built with a base path (the real site), else the test host
+ * (override with NEXT_PUBLIC_SHARE_ORIGIN).
  */
-const ORIGIN = process.env.NEXT_PUBLIC_SHARE_ORIGIN ?? "https://seu-blender.23-88-49-185.sslip.io";
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+const ORIGIN = process.env.NEXT_PUBLIC_SHARE_ORIGIN ?? (BASE ? "https://easyvibesuxui-sketch.github.io" : "https://seu-blender.23-88-49-185.sslip.io");
 
 const TEXT = {
   ka: {
