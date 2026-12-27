@@ -17,7 +17,7 @@ import VOICE from "@/data/voice.json";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
 import { langOf } from "@/lib/i18n";
 import { BLOCKS, OFFICE, PROJECTS, STATUS, VIEW, viewEn, blockById, bedroomsText, handoverText, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
-import { CHIPS, TEXT, bedChips, dayKey, placeOf, reply as engineReply, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
+import { CHIPS, TEXT, bedChips, capName, dayKey, introIn, placeOf, reply as engineReply, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
 import { daylight, hhmm, nowMinutes, seasonDate, sunAt, sunSentence, type Season } from "./sun";
 import Phone, { DAY_FMT, type Msg, type SheetMode } from "./Phone";
 import { PlanSvg, PrintSheet } from "./Plan";
@@ -268,7 +268,7 @@ export default function AssistantG() {
             text:
               l === "ka"
                 ? `ბლოკი ${b.n}: ${b.floors} სართული, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, ჩაბარება: ${handoverText(b, l)}`}. თავისუფალია ${free} ბინა. მიიტანეთ სართულზე და გეტყვით, რა არის თავისუფალი.`
-                : `Block ${b.n}: ${b.floors} floors, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, handover ${handoverText(b, l)}`}. ${free} apartments are free. Point at a floor and I'll tell you what is free on it.`,
+                : `Block ${b.n}: ${b.floors} floors, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, handover ${handoverText(b, l, true)}`}. ${free} apartments are free. Point at a floor and I'll tell you what is free on it.`,
           },
         ]);
       } else if (p.level === "floor" && p.block && p.floor) {
@@ -371,7 +371,7 @@ export default function AssistantG() {
         const clean = text.trim().replace(/[.!]+$/, "");
         const looksLikeName = clean.length <= 30 && clean.split(/\s+/).length <= 3 && !/[?0-9]/.test(clean) && !/(apartment|find|show|book|ბინ|მიპოვ|მაჩვენ|ვიზიტ)/i.test(clean);
         if (looksLikeName) {
-          const nm = clean.charAt(0).toUpperCase() + clean.slice(1);
+          const nm = capName(clean);
           setName(nm);
           nameRef.current = nm;
           // A name is not a language choice: many Georgians type theirs in Latin letters.
@@ -379,6 +379,14 @@ export default function AssistantG() {
           mariam([{ text: nl === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, lang: nl }, { text: nl === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: nl, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
           return;
         }
+      }
+      // "My name is Nika" / "მე ნიკა ვარ" later in the chat.
+      const intro = introIn(text);
+      if (intro) {
+        setName(intro);
+        nameRef.current = intro;
+        mariam([{ text: l === "ka" ? `სასიამოვნოა, ${intro}. რას ეძებთ დღეს?` : `Nice to meet you, ${intro}. What are you looking for today?`, lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        return;
       }
       const r = engineReply(text, { lang: l, name: nameRef.current, wish: c.wish, place: placeRef.current, shortlist: shortRef.current, lastResults: c.last, awaiting: c.awaiting, offer: c.offer });
       post(r, l);
@@ -396,9 +404,10 @@ export default function AssistantG() {
   );
 
   const chip = useCallback(
-    (c: Chip) => {
+    (c: Chip, msgLang?: Lang) => {
       activity.current = Date.now();
-      const l = langRef.current;
+      // The chip's language is the language of the answer it sits under (Georgian typed on the EN page).
+      const l = msgLang ?? langRef.current;
       push({ from: "me", text: c.label[l], lang: l });
       if (ctx.current.awaitingName && c.label.en === "Skip") {
         ctx.current.awaitingName = false;

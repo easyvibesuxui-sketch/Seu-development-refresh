@@ -1209,9 +1209,17 @@ export class ShowroomScene {
     const v = new THREE.Vector3();
     const w = this.size.w;
     const h = this.size.h;
-    for (const { el, pos } of this.anchors.values()) {
+    for (const [key, { el, pos }] of this.anchors) {
       v.copy(pos).project(this.camera);
-      const off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2;
+      let off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2;
+      // Another project's model out of view (e.g. SEU Varketili from the Vasilisko zoom): keep its hit
+      // area at the nearest screen edge, so a click there or Tab + Enter still switches to it.
+      if (off && key.startsWith("m-")) {
+        if (v.z > 1) v.set(-v.x, -v.y, 0);
+        const k = Math.max(Math.abs(v.x) / 0.9, Math.abs(v.y) / 0.8, 1);
+        v.set(v.x / k, v.y / k, 0);
+        off = false;
+      }
       el.style.visibility = off ? "hidden" : "";
       if (!off) el.style.transform = `translate3d(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px, 0)`;
     }

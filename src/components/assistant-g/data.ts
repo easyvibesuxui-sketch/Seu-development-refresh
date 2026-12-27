@@ -354,7 +354,12 @@ export const blockName = (id: string, lang: Lang) => (lang === "ka" ? `ბლო
 export const floorName = (n: number, lang: Lang) => (lang === "ka" ? `სართული ${n}` : `Floor ${n}`);
 
 /** "Q1 2027" / "2027 წლის I კვარტალი"; no date: "from Q1 2027, date to be confirmed". */
-export function handoverText(b: Block, lang: Lang): string {
+/** The handover date; `mid` for use inside a sentence ("handover from Q1 2027", not "handover From …"). */
+export function handoverText(b: Block, lang: Lang, mid = false): string {
+  const s = handoverRaw(b, lang);
+  return mid && lang === "en" ? s.replace(/^From /, "from ") : s;
+}
+function handoverRaw(b: Block, lang: Lang): string {
   if (b.status === "delivered") return lang === "ka" ? "დასრულებულია" : "Completed";
   if (b.handover) {
     const m = b.handover.match(/^Q(\d) (\d{4})$/)!;

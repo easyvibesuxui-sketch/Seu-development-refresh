@@ -48,7 +48,7 @@ type Props = {
   onSheet: (m: SheetMode) => void;
   onOpen: (open: boolean) => void;
   onSend: (text: string) => void;
-  onChip: (c: Chip) => void;
+  onChip: (c: Chip, lang?: Lang) => void;
   onUnit: (id: string) => void;
   onSave: (id: string) => void;
   onSun: (id: string) => void;
@@ -223,8 +223,8 @@ export default function Phone(p: Props) {
             {m.chips && m === p.messages[p.messages.length - 1] && !p.typing && (
               <div className={s.chips}>
                 {m.chips.map((c, i) => (
-                  <button key={i} type="button" className={s.chip} onClick={() => p.onChip(c)}>
-                    {t(c.label, lang)}
+                  <button key={i} type="button" className={s.chip} onClick={() => p.onChip(c, m.lang ?? lang)}>
+                    {t(c.label, m.lang ?? lang)}
                   </button>
                 ))}
               </div>

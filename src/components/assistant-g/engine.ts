@@ -52,6 +52,8 @@ export type Wish = {
   minFloor?: number;
   maxFloor?: number;
   block?: string;
+  /** "not Block 4", "მე-4 ბლოკის გარდა". */
+  notBlock?: string;
   view?: ViewId;
   sun?: "sunny" | "morning" | "evening";
   ready?: boolean;
@@ -231,7 +233,28 @@ function bedsIn(q: string): number[] | undefined {
   return undefined;
 }
 
-const blockIn = (q: string) => {
+/** A block the visitor rules out: "not Block 4", "except block 4", "მე-4 ბლოკის გარდა", "არა მე-4 ბლოკი". */
+const NOT_BLOCK = [
+  /(?:not|except|excluding|apart from|other than|but not)\s+(?:in\s+)?(?:the\s+)?(?:block|building)\s*(?:#|№|n)?\s*(\d)/,
+  /(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*\s+(?:გარდა|არა|არ მინდა)/,
+  /(?:არა|გარდა)\s+(?:მე-)?(\d)\s*(?:-?ე\s*)?(?:ბლოკ|კორპუს)\S*/,
+];
+function notBlockIn(q: string): { rest: string; block?: string } {
+  for (const re of NOT_BLOCK) {
+    const m = q.match(re);
+    if (m && blockById(`v${m[1]}`)) return { rest: q.replace(m[0], " "), block: `v${m[1]}` };
+  }
+  return { rest: q };
+}
+
+/** "block 5": a block number that SEU Varketili does not have. */
+const missingBlock = (q: string) => {
+  const n = q.match(/(?:ბლოკ\S*|კორპუს\S*|block|building)\s*(?:#|№|n)?\s*(\d{1,2})\b/)?.[1] ?? q.match(/(?:მე-)?(\d{1,2})\s*(?:-?ე\s*|th\s*)?(?:ბლოკ|კორპუს|block)/)?.[1];
+  return n && !blockById(`v${n}`) ? n : undefined;
+};
+
+const blockIn = (raw: string) => {
+  const q = notBlockIn(raw).rest;
   const n = q.match(/(?:ბლოკ\S*|კორპუს\S*|block|building)\s*(?:#|№|n)?\s*(\d)/)?.[1] ?? q.match(/(?:მე-)?(\d)\s*(?:-?ე\s*|th\s*)?(?:ბლოკ|კორპუს|block)/)?.[1];
   return n && blockById(`v${n}`) ? `v${n}` : undefined;
 };
@@ -259,6 +282,11 @@ function wishIn(q: string): Wish {
   if (fl) [w.minFloor, w.maxFloor] = [+fl, +fl];
   const b = blockIn(q);
   if (b) w.block = b;
+  const nb = notBlockIn(q).block;
+  if (nb) {
+    w.notBlock = nb;
+    if (w.block === nb) delete w.block;
+  }
   if (has(q, ["დილის მზე", "დილით მზე", "დილას", "morning sun", "morning light", "sunrise"])) w.sun = "morning";
   else if (has(q, ["საღამოს მზე", "evening sun", "sunset", "evening light"])) w.sun = "evening";
   else if (has(q, ["მზიან", "მზის მხარ", "sunny", "sunlit", "bright", "sun "])) w.sun = "sunny";
@@ -277,6 +305,8 @@ function refine(q: string, prev: Wish, last: Unit[]): Wish | null {
   const more = wishIn(q);
   if (isWish(more)) {
     Object.assign(w, more);
+    if (w.notBlock && w.block === w.notBlock) delete w.block;
+    if (more.block && w.notBlock === more.block) delete w.notBlock;
     changed = true;
   }
   if (has(q, ["უფრო მაღ", "მაღლა", "higher", "upper"])) {
@@ -321,6 +351,7 @@ function passes(u: Unit, w: Wish) {
   if (w.minFloor && u.floor < w.minFloor) return false;
   if (w.maxFloor && u.floor > w.maxFloor) return false;
   if (w.block && u.block !== w.block) return false;
+  if (w.notBlock && u.block === w.notBlock) return false;
   if (w.view && !u.views.includes(w.view)) return false;
   if (w.south && u.facing !== "S") return false;
   if (w.ready && b.status !== "delivered") return false;
@@ -353,7 +384,7 @@ export function search(w: Wish): { found: Unit[]; exact: boolean } {
   const found = rankUnits(FREE.filter((u) => passes(u, w)), w);
   if (found.length) return { found, exact: true };
   // Nothing exact: drop the softest wishes one at a time and offer the closest.
-  const relax: (keyof Wish)[] = ["sun", "view", "ready", "minFloor", "maxFloor", "south", "block", "minArea", "maxArea"];
+  const relax: (keyof Wish)[] = ["sun", "view", "ready", "minFloor", "maxFloor", "south", "block", "notBlock", "minArea", "maxArea"];
   const loose = { ...w };
   for (const k of relax) {
     delete loose[k];
@@ -376,6 +407,7 @@ function wishWords(w: Wish, lang: Lang): string {
   else if (w.minArea) parts.push(en ? `from ${w.minArea} m²` : `${w.minArea} მ²-დან`);
   else if (w.maxArea) parts.push(en ? `up to ${w.maxArea} m²` : `${w.maxArea} მ²-მდე`);
   if (w.block) parts.push(en ? `Block ${w.block.slice(1)}` : `მე-${w.block.slice(1)} ბლოკში`);
+  if (w.notBlock) parts.push(en ? `not in Block ${w.notBlock.slice(1)}` : `მე-${w.notBlock.slice(1)} ბლოკის გარდა`);
   if (w.sun) parts.push(en ? { sunny: "sunny", morning: "morning sun", evening: "evening sun" }[w.sun] : { sunny: "მზიანი", morning: "დილის მზით", evening: "საღამოს მზით" }[w.sun]);
   if (w.south) parts.push(en ? "south side" : "სამხრეთის მხარეს");
   if (w.ready) parts.push(en ? "in a completed block" : "დასრულებულ ბლოკში");
@@ -392,6 +424,8 @@ const VIEW_KA_GEN: Record<ViewId, string> = {
   courtyard: "ეზოს",
   panorama: "პანორამული",
 };
+/** How many results are lit on the model and listed under "Show all". */
+const LIT = 24;
 function resultReply(w: Wish, lang: Lang): Reply {
   const { found, exact } = search(w);
   const best = found.slice(0, 3).map((u) => u.id);
@@ -400,8 +434,8 @@ function resultReply(w: Wish, lang: Lang): Reply {
   const top = Math.min(3, n);
   const text = exact
     ? L(
-        `I found ${n}${words ? ` (${words})` : ""}. ${n > 3 ? "Here are the best 3." : n > 1 ? "Here they are." : "Here it is."} They are lit on the model too.`,
-        `ვიპოვე ${n}${words ? ` (${words})` : ""}. ${n > 3 ? "აი, საუკეთესო სამი." : n > 1 ? "აი, ისინი." : "აი, ის."} მაკეტზეც ავანთე.`,
+        `I found ${n}${words ? ` (${words})` : ""}. ${n > 3 ? "Here are the best 3." : n > 1 ? "Here they are." : "Here it is."} ${n > LIT ? `The best ${LIT} are lit on the model too.` : n > 1 ? "They are lit on the model too." : "It is lit on the model too."}`,
+        `ვიპოვე ${n}${words ? ` (${words})` : ""}. ${n > 3 ? "აი, საუკეთესო სამი." : n > 1 ? "აი, ისინი." : "აი, ის."} ${n > LIT ? `საუკეთესო ${LIT} მაკეტზეც ავანთე.` : "მაკეტზეც ავანთე."}`,
       )
     : L(
         `Nothing matches all of that${words ? ` (${words})` : ""} right now. Here are the ${top} closest; a consultant can also call you when one comes up.`,
@@ -410,8 +444,8 @@ function resultReply(w: Wish, lang: Lang): Reply {
   return {
     text,
     cards: best,
-    all: n > 3 && exact ? found.slice(0, 24).map((u) => u.id) : undefined,
-    highlight: (exact ? found : found.slice(0, 3)).slice(0, 24).map((u) => u.id),
+    all: n > 3 && exact ? found.slice(0, LIT).map((u) => u.id) : undefined,
+    highlight: (exact ? found : found.slice(0, 3)).slice(0, LIT).map((u) => u.id),
     wish: w,
     gesture: "point",
     act: { type: "go", place: { level: "project", project: "varketili" } },
@@ -517,7 +551,7 @@ function aboutUnit(q: string, u: Unit, lang: Lang): Reply | null {
       text:
         b.status === "delivered"
           ? L(`Block ${b.n} is already completed.`, `მე-${b.n} ბლოკი უკვე დასრულებულია.`)
-          : L(`Block ${b.n} is under construction; handover: ${handoverText(b, "en")}.`, `მე-${b.n} ბლოკი შენდება; ჩაბარება: ${handoverText(b, "ka")}.`),
+          : L(`Block ${b.n} is under construction; handover: ${handoverText(b, "en", true)}.`, `მე-${b.n} ბლოკი შენდება; ჩაბარება: ${handoverText(b, "ka")}.`),
       chips: [C.condition, C.visit],
     };
   if (has(q, ["სართულ", "floor", "level"]))
@@ -527,10 +561,23 @@ function aboutUnit(q: string, u: Unit, lang: Lang): Reply | null {
 }
 
 export function similar(u: Unit): Unit[] {
-  return FREE.filter((x) => x.id !== u.id && x.bedrooms === u.bedrooms)
-    .sort((a, b) => Math.abs(a.totalArea - u.totalArea) + Math.abs(a.floor - u.floor) * 0.6 + (a.block === u.block ? 0 : 1.5) + (a.facing === u.facing ? 0 : 2) - (Math.abs(b.totalArea - u.totalArea) + Math.abs(b.floor - u.floor) * 0.6 + (b.block === u.block ? 0 : 1.5) + (b.facing === u.facing ? 0 : 2)))
-    .slice(0, 3);
+  const d = (x: Unit) => Math.abs(x.totalArea - u.totalArea) + Math.abs(x.floor - u.floor) * 0.6 + (x.block === u.block ? 0 : 1.5) + (x.facing === u.facing ? 0 : 2);
+  const ranked = FREE.filter((x) => x.id !== u.id && x.bedrooms === u.bedrooms).sort((a, b) => d(a) - d(b));
+  // Three different-looking flats: not the same number in another block, not two of the same number and size.
+  const out: Unit[] = [];
+  for (const x of ranked) {
+    if (out.length === 3) break;
+    if (x.number === u.number || out.some((o) => o.number === x.number || (o.floor === x.floor && Math.abs(o.totalArea - x.totalArea) < 1))) continue;
+    out.push(x);
+  }
+  for (const x of ranked) if (out.length < 3 && !out.includes(x)) out.push(x);
+  return out;
 }
+
+const BLOCK_NUMS = (() => {
+  const n = BLOCKS.map((b) => b.n).sort((a, b) => a - b);
+  return { en: `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`, ka: `${n.slice(0, -1).map((x) => `მე-${x}`).join(", ")} და მე-${n[n.length - 1]}` };
+})();
 
 /* ---------------- days for visits ---------------- */
 
@@ -610,6 +657,30 @@ function dayIn(q: string): string | undefined {
   return undefined;
 }
 
+/* ---------------- introductions ---------------- */
+
+/** Capitalise a Latin name only: upper-casing Georgian turns ნ into the capital-script Ნ. */
+export const capName = (s: string) => (/^[a-z]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+const NOT_NAMES = new Set(["looking", "interested", "here", "fine", "good", "well", "ok", "okay", "ready", "back", "a", "an", "the", "not", "from", "sure", "just", "searching", "new", "კარგად", "აქ", "მზად", "დაინტერესებული", "ახალი"]);
+/** "My name is Nika", "Hi, I'm Nika", "მე ნიკა ვარ", "გამარჯობა, ნიკა მქვია": the name, or null. */
+export function introIn(text: string): string | null {
+  const t = text.trim().replace(/[.!]+$/, "");
+  const greet = String.raw`(?:(?:hi|hello|hey|გამარჯობა|სალამი)[,!.\s]+)?`;
+  const word = String.raw`([A-Za-zႠ-ჿ][A-Za-zႠ-ჿ'-]{1,19})`;
+  const res = [
+    new RegExp(`^${greet}(?:my name is|my name's|i am|i'm|im|this is)\\s+${word}$`, "i"),
+    new RegExp(`^${greet}მე\\s+${word}\\s+ვარ$`),
+    new RegExp(`^${greet}(?:მე\\s+)?${word}\\s+მქვია$`),
+    new RegExp(`^${greet}(?:მე\\s+)?მქვია\\s+${word}$`),
+    new RegExp(`^${greet}ჩემი სახელია\\s+${word}$`),
+  ];
+  for (const re of res) {
+    const m = t.match(re);
+    if (m && !NOT_NAMES.has(m[1].toLowerCase())) return capName(m[1]);
+  }
+  return null;
+}
+
 /* ---------------- the engine ---------------- */
 
 const YES = ["კი", "დიახ", "ჰო", "კარგი", "მაჩვენე", "გაჩვენე", "yes", "yeah", "yep", "sure", "ok", "okay", "please", "go on"];
@@ -650,16 +721,19 @@ export function reply(question: string, ctx: Ctx): Reply {
   }
 
   if (has(q, ["იპოთეკ", "mortgage", "tbc", "თიბისი"])) return { text: T.mortgage, chips: [C.call, C.visit] };
-  if (has(q, ["ფას", "ღირ", "განვადებ", "ფასდაკ", "ბიუჯეტ", "გადახდ", "price", "cost", "how much", "cheap", "expensive", "instal", "discount", "budget", "afford", "$", "₾", "usd", "gel", "dollar", "ლარ", "დოლარ"]))
+  if (has(q, ["ფას", "ღირ", "იაფ", "ძვირ", "განვადებ", "ფასდაკ", "ბიუჯეტ", "გადახდ", "price", "cost", "how much", "cheap", "expensive", "instal", "discount", "budget", "afford", "$", "₾", "usd", "gel", "dollar", "ლარ", "დოლარ"]))
     return { text: T.price, form: "call" };
   if (has(q, ["დამირეკ", "გადმომირეკ", "დამიკავშირდ", "call me", "call back", "ring me"])) return { text: L("Of course. Where and when shall we call you?", "რა თქმა უნდა. სად და როდის დაგირეკოთ?"), form: "call" };
-  if (has(q, ["ვიზიტ", "შეხვედრ", "მოსვლ", "მოვიდე", "მოვალ", "გესტუმრ", "visit", "appointment", "come by", "come in", "can i come", "meet"]))
+  if (has(q, ["ვიზიტ", "შეხვედრ", "მოსვლ", "მოვიდე", "მოვალ", "გესტუმრ", "ვნახო", "სანახავად", "ადგილზე ნახვ", "visit", "appointment", "come by", "come in", "can i come", "meet", "can i see", "see it in person", "see it today", "see it tomorrow", "view it"]))
   {
     const day = dayIn(q);
     const closed = !day && namedHoliday(q);
+    const today = !day && has(q, ["დღეს", "today"]);
     const text = closed
       ? L("That day is a public holiday and the office is closed. Pick another day and a time:", "ის დღე უქმეა და ოფისი დაკეტილია. აირჩიეთ სხვა დღე და დრო:")
-      : L("With pleasure. Pick a day and a time:", "სიამოვნებით. აირჩიეთ დღე და დრო:");
+      : today
+        ? L("Visits are booked from the next working day. Pick a day and a time:", "ვიზიტს მომდევნო სამუშაო დღიდან ვჯავშნით. აირჩიეთ დღე და დრო:")
+        : L("With pleasure. Pick a day and a time:", "სიამოვნებით. აირჩიეთ დღე და დრო:");
     return { text, form: "visit", day, gesture: "nod" };
   }
   if (has(q, ["ტელეფ", "ნომერ", "მეილ", "კონტაქტ", "phone", "number", "email", "e-mail", "contact"])) return { text: T.contact, chips: [C.call, C.visit] };
@@ -704,6 +778,13 @@ export function reply(question: string, ctx: Ctx): Reply {
     if (hits.length > 1)
       return { text: L(`There is an apartment ${num} in several blocks. Which one?`, `ბინა ${num} რამდენიმე ბლოკშია. რომელი გაინტერესებთ?`), cards: hits.slice(0, 3).map((u) => u.id), all: hits.length > 3 ? hits.map((u) => u.id) : undefined };
   }
+  const nob = missingBlock(notBlockIn(q).rest);
+  if (nob && !blockIn(q))
+    return {
+      text: L(`There is no Block ${nob}. At SEU Varketili we have Blocks ${BLOCK_NUMS.en}.`, `მე-${nob} ბლოკი არ გვაქვს. SEU ვარკეთილში არის ${BLOCK_NUMS.ka} ბლოკები.`),
+      act: { type: "go", place: { level: "project", project: "varketili" } },
+      chips: [C.find, C.when],
+    };
   const bl = blockIn(q);
   const flm = q.match(/(?:სართულ\S*|floor)\s*(\d{1,2})/)?.[1] ?? q.match(/(\d{1,2})\s*(?:-?ე|st|nd|rd|th)?\s*(?:სართულ|floor)/)?.[1];
   const wantSearch = has(q, ["მიპოვ", "მოძებნ", "მინდა", "მჭირდება", "გაქვთ", "find", "looking for", "search", "want", "need", "show me", "something", "apartment with", "flat with"]);
@@ -711,7 +792,7 @@ export function reply(question: string, ctx: Ctx): Reply {
     const b = blockById(bl)!;
     if (flm && +flm >= 2 && +flm <= b.floors) return { text: L(`Floor ${flm} of Block ${b.n}.`, `მე-${b.n} ბლოკის მე-${flm} სართული.`), act: { type: "go", place: { level: "floor", project: "varketili", block: bl, floor: +flm } } };
     return {
-      text: L(`Block ${b.n}: ${b.floors} floors, ${b.status === "delivered" ? "completed" : `under construction, handover ${handoverText(b, "en")}`}.`, `მე-${b.n} ბლოკი: ${b.floors} სართული, ${b.status === "delivered" ? "დასრულებულია" : `შენდება, ჩაბარება ${handoverText(b, "ka")}`}.`),
+      text: L(`Block ${b.n}: ${b.floors} floors, ${b.status === "delivered" ? "completed" : `under construction, handover ${handoverText(b, "en", true)}`}.`, `მე-${b.n} ბლოკი: ${b.floors} სართული, ${b.status === "delivered" ? "დასრულებულია" : `შენდება, ჩაბარება ${handoverText(b, "ka")}`}.`),
       act: { type: "go", place: { level: "block", project: "varketili", block: bl } },
       gesture: "point",
     };
@@ -730,7 +811,7 @@ export function reply(question: string, ctx: Ctx): Reply {
     if (r) return resultReply(r, lang);
   }
   const wish = wishIn(q);
-  if (isWish(wish) && (wantSearch || wish.beds || wish.view || wish.sun || wish.minArea || wish.maxArea || wish.minFloor || wish.maxFloor)) return resultReply(wish, lang);
+  if (isWish(wish) && (wantSearch || wish.beds || wish.view || wish.sun || wish.minArea || wish.maxArea || wish.minFloor || wish.maxFloor || wish.notBlock)) return resultReply(wish, lang);
 
   if (has(q, ["როდის", "ჩაბარ", "დასრულ", "მშენებლობ", "ვადა", "when", "handover", "hand over", "finished", "complete", "ready", "deadline", "move in"])) {
     const b = ctx.place.block ? blockById(ctx.place.block) : undefined;
@@ -739,7 +820,7 @@ export function reply(question: string, ctx: Ctx): Reply {
         text:
           b.status === "delivered"
             ? L(`Block ${b.n} is already completed.`, `მე-${b.n} ბლოკი უკვე დასრულებულია.`)
-            : L(`Block ${b.n} is under construction; handover: ${handoverText(b, "en")}.`, `მე-${b.n} ბლოკი შენდება; ჩაბარება: ${handoverText(b, "ka")}.`),
+            : L(`Block ${b.n} is under construction; handover: ${handoverText(b, "en", true)}.`, `მე-${b.n} ბლოკი შენდება; ჩაბარება: ${handoverText(b, "ka")}.`),
         chips: [C.condition, C.find],
       };
     return { text: T.delivery, chips: [C.condition, C.find] };
