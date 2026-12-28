@@ -18,8 +18,16 @@ Run with the portable Blender on the server (headless, `nice`):
 Output goes to `public/assistant-g-blender/` (about 1.7 MB in total). Renders and bake scratch go to
 `$AIL336_SCRATCH` (default: the agent scratch folder), never into the repo.
 
-- `room.glb`: floor, shell, furniture and the view outside, each with Cycles light baked into one
-  texture (shown unlit in the browser); the glass doors stay separate so the intro can slide them.
+- `room.glb`: floor, shell and furniture, each with Cycles light baked into one texture (shown unlit in
+  the browser); the glass doors stay separate so the intro can slide them. Not baked: the scanned money
+  trees in the pots (`plant_*`, lit live, leaves cut out by alpha) and the street view in the windows
+  (`room_outside`, a slice of a panorama photo on a cylinder, shown as is).
+  Inputs outside the repo (env `ROOM_FIX3` and `PH_TEX`; durable copy on the server in
+  `/opt/projects/knowledge/artifacts/seu/blender-preview/inputs/`, `ph/` = `PH_TEX`), all CC0
+  from Poly Haven: model `pachira_aquatica_01` (1k glTF; leaves colour + alpha packed into
+  `textures/leaves_rgba_1k.png`), HDRI `urban_courtyard_02` (tonemapped JPG, slice u 0.14-0.58,
+  elevation -25..40 deg -> `city_view.webp`), textures `wood_floor`, `painted_plaster_wall`,
+  `oak_veneer_01`, `rough_linen` (`PH_TEX`).
 - `green-yard.glb`, `vasilisko.glb`: full models; `varketili.glb`: the site only, because the blocks,
   floors and flats stay generated from the plan data (exact sizes, floors lift). AO is baked into the
   colour texture; the live sun lights them.
