@@ -16,6 +16,7 @@ import { ShowroomScene as DrawnScene, type SceneEvents } from "@/components/assi
 import type { Mariam } from "@/components/assistant-g/mariam";
 import { ClayMariam } from "./mariam";
 import { loadAsset } from "./assets";
+import { withBase } from "@/data/projects";
 
 export { webglAvailable } from "@/components/assistant-g/scene";
 export type { Target, TargetKind, SceneEvents } from "@/components/assistant-g/scene";
@@ -24,10 +25,49 @@ type Plan = { u: Unit; p: ReturnType<typeof unitPlan> };
 
 /** Layer of the pieces that glow (ceiling lights, the sky outside). */
 const GLOW = 3;
+/** Plaster detail on the walls: one tile per this many metres, and how strongly it marks the bake. */
+const PLASTER_TILE_M = 1.2;
+const PLASTER_STRENGTH = 2.5;
+/** The shell was baked a little dark (ROOM_SHELL_EXPO); this brings the walls to the Cycles still's tone. */
+const PLASTER_GAIN = 1.15;
+
+/**
+ * The 2048 shell bake is too coarse for the plaster's marks, so the walls read flat white on the page.
+ * A tiled plaster detail (Poly Haven painted_plaster_wall, CC0; grey, mean 0.82) is laid over the bake
+ * by world position, projected along each wall's main axis, so it does not depend on the bake's UVs.
+ */
+function plasterDetail(m: THREE.MeshBasicMaterial) {
+  const detail = new THREE.TextureLoader().load(withBase("/assistant-g-blender/plaster_detail.webp"));
+  detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
+  detail.anisotropy = 4;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.plaster = { value: detail };
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vPlPos;\nvarying vec3 vPlNrm;")
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvPlPos = (modelMatrix * vec4(position, 1.0)).xyz;\nvPlNrm = mat3(modelMatrix) * normal;",
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D plaster;\nvarying vec3 vPlPos;\nvarying vec3 vPlNrm;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        {
+          vec3 an = abs(normalize(vPlNrm));
+          vec2 pp = an.x > an.y && an.x > an.z ? vPlPos.zy : (an.y > an.z ? vPlPos.xz : vPlPos.xy);
+          float d = texture2D(plaster, pp / ${PLASTER_TILE_M.toFixed(2)}).r / 0.82;
+          diffuseColor.rgb *= mix(1.0, d, ${PLASTER_STRENGTH.toFixed(2)}) * ${PLASTER_GAIN.toFixed(2)};
+        }`,
+      );
+  };
+}
 
 export class ShowroomScene extends DrawnScene {
   private furniture = new Map<string, THREE.Mesh>();
-  private drawnRoom: THREE.Object3D | null = null;
+  // Set by buildRoom(), which the base constructor calls before this class's field initialisers run;
+  // a "= null" initialiser here would wipe it and leave the flat drawn walls over the baked room.
+  private declare drawnRoom: THREE.Object3D | null;
   private bloom: {
     rt: THREE.WebGLRenderTarget;
     pass: UnrealBloomPass;
@@ -161,6 +201,7 @@ export class ShowroomScene extends DrawnScene {
             // Light is baked into the texture: shown as it is, no lights or tone mapping on top.
             const map = (o.material as THREE.MeshStandardMaterial).map;
             o.material = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+            if (o.name === "room_shell") plasterDetail(o.material as THREE.MeshBasicMaterial);
           }
         });
         doors.sort((a) => (a.name === "door_l" ? -1 : 1));
