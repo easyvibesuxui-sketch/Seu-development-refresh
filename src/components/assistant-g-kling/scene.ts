@@ -138,13 +138,13 @@ export class ShowroomScene extends DrawnScene {
 
   /* ---------------- inside a floor: Kling floors and furniture ---------------- */
 
-  private furnAspect: Record<string, number> = { bed: 0.8, sofa: 1.1, dining: 0.9, bathtub: 0.45, basin: 1.4, toilet: 0.6 };
+  private furnAspect: Record<string, number> = { bed: 0.883, sofa: 1.15, dining: 0.94, bathtub: 0.53, basin: 1.11, toilet: 0.52 };
   private furnMats = new Map<string, THREE.MeshStandardMaterial>();
 
   private furnMat(name: string) {
     let m = this.furnMats.get(name);
     if (!m) {
-      const t = new THREE.TextureLoader().load(withBase(`/assistant-g-kling/tex/furn-${name}.png`));
+      const t = new THREE.TextureLoader().load(withBase(`/assistant-g-kling/tex/furn-${name}.webp`));
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;
       m = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 0.85, metalness: 0 });
