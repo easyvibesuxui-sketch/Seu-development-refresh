@@ -30,6 +30,10 @@ const GLIDES: Partial<Record<ProjectId, string>> = { varketili: "glide-varketili
 const GLIDE_RATE = 1.25;
 const GLIDE_LEN = 5.1;
 const NO_INSETS = { right: 0, bottom: 0, top: 0 };
+/** The takes were framed like the 3D view on a 16:9 screen in landscape (lens 45°), in daylight (G's showroom sun). */
+const TAKE_ASPECT = 16 / 9;
+const TAKE_FOV = 45;
+const DAY_SUN = { az: 205, alt: 48 };
 type Insets = { right: number; bottom: number; top: number };
 
 /** G's model colours (scene.ts buildModels) and the Kling surface each one becomes. */
@@ -56,6 +60,10 @@ export class ShowroomScene extends DrawnScene {
   private insetHold = false;
   private insetEase: { from: Insets; t: number } | null = null;
   private lastSun = 0;
+  /** Hand-over framing: 0 = the take's 16:9 frame (cover-cropped like the video), 1 = the page's own; null = not handing over. */
+  private frameK: number | null = null;
+  /** The take is daylight: the sun waits at the showroom's daylight until the view has settled, then moves to the real time. */
+  private sunBlend: number | null = null;
 
   constructor(canvas: HTMLCanvasElement, ev: SceneEvents, opts: { reduced: boolean; mobile: boolean }) {
     super(canvas, ev, opts);
@@ -157,7 +165,19 @@ export class ShowroomScene extends DrawnScene {
     const now = performance.now();
     const real = this.lastSun ? Math.min(0.25, (now - this.lastSun) / 1000) : dt;
     this.lastSun = now;
-    super.applySun(real);
+    const s = this.sunState;
+    if (this.sunBlend !== null && s.active) {
+      // The takes are daylight: while one hands over, the 3D view is in the showroom's daylight too
+      // (no bright-to-dark switch at the fade). Once the view has settled, the sun moves to the real
+      // time in 1.5 s, so an evening visit sees the evening arrive.
+      if (!this.insetHold && !this.insetEase) this.sunBlend = Math.min(1, this.sunBlend + real / 1.5);
+      const k = this.sunBlend * this.sunBlend * (3 - 2 * this.sunBlend);
+      const da = ((((s.az - DAY_SUN.az) % 360) + 540) % 360) - 180;
+      this.sunState = { az: DAY_SUN.az + da * k, alt: DAY_SUN.alt + (s.alt - DAY_SUN.alt) * k, active: true };
+      super.applySun(real);
+      this.sunState = s;
+      if (this.sunBlend >= 1) this.sunBlend = null;
+    } else super.applySun(real);
     setNight(this.nightK);
     // The blurred room behind the model darkens with the evening too.
     this.scene.backgroundIntensity = 1 - this.nightK * 0.62;
@@ -166,15 +186,51 @@ export class ShowroomScene extends DrawnScene {
 
   /* ---------------- insets: whole screen during a glide, then the free part ---------------- */
 
-  /** Frames the 3D view for these insets without resizing the canvas (base setInsets minus the resize). */
+  /** Frames the 3D view for these insets without resizing the canvas (base setInsets minus the resize).
+   * During a hand-over (frameK) the camera first sees the take's own frame: a 16:9 picture covering the
+   * screen, of which the screen shows the centre (as the video is cover-cropped), with the take's lens;
+   * as frameK goes to 1 this becomes the page's own framing. */
   private frameInsets(i: Insets) {
     this.insets = i;
     const { w, h } = this.size;
-    this.camera.setViewOffset(w, h, i.right / 2, (i.bottom - i.top) / 2, w, h);
+    const f = this.handFrame();
+    this.camera.aspect = f.vw / f.vh;
+    this.camera.setViewOffset(f.vw, f.vh, (f.vw - w) / 2 + i.right / 2, (f.vh - h) / 2 + (i.bottom - i.top) / 2, w, h);
+    if (this.frameK !== null) this.fovNow = f.fov;
+    this.camera.fov = this.fovNow;
     this.camera.updateProjectionMatrix();
     if (this.atDoor) return;
     if (!this.glide && !this.intro) this.view = this.viewFor();
     else if (this.glide) this.glide.to = this.viewFor();
+  }
+
+  /** The virtual full frame and lens for the current hand-over step (the page's own outside a hand-over). */
+  private handFrame() {
+    const { w, h } = this.size;
+    const own = w / h < 1 ? 60 : 45; // G's baseFov
+    if (this.frameK === null) return { vw: w, vh: h, fov: own };
+    const fw = Math.max(w, h * TAKE_ASPECT);
+    const fh = fw / TAKE_ASPECT;
+    const k = this.frameK;
+    return { vw: fw + (w - fw) * k, vh: fh + (h - fh) * k, fov: TAKE_FOV + (own - TAKE_FOV) * k };
+  }
+
+  protected baseFov() {
+    // G types its lens as 45 | 60; during a hand-over it passes between the two.
+    return this.frameK === null ? super.baseFov() : (this.handFrame().fov as 45 | 60);
+  }
+
+  protected viewFor() {
+    if (this.frameK === null) return super.viewFor();
+    // G fits the model into size minus insets; during a hand-over that size is the virtual frame.
+    const f = this.handFrame();
+    const real = this.size;
+    this.size = { w: f.vw, h: f.vh };
+    try {
+      return super.viewFor();
+    } finally {
+      this.size = real;
+    }
   }
 
   private stepInsets(dt: number) {
@@ -184,9 +240,11 @@ export class ShowroomScene extends DrawnScene {
     const k = e.t * e.t * (3 - 2 * e.t);
     const to = this.realInsets;
     const lerp = (a: number, b: number) => a + (b - a) * k;
+    if (this.frameK !== null) this.frameK = k;
     this.frameInsets({ right: lerp(e.from.right, to.right), bottom: lerp(e.from.bottom, to.bottom), top: lerp(e.from.top, to.top) });
     if (e.t >= 1) {
       this.insetEase = null;
+      this.frameK = null;
       super.setInsets(to);
     }
   }
@@ -293,6 +351,8 @@ export class ShowroomScene extends DrawnScene {
 
   private resizeRoom = () => {
     this.room.resize(this.size.w, this.size.h);
+    // G's resize has just put the page's framing back; a hand-over keeps its own.
+    if (this.insetHold || this.insetEase) this.frameInsets(this.insets);
   };
 
   /** The room in Kling pictures; the canvas fades out. */
@@ -331,6 +391,8 @@ export class ShowroomScene extends DrawnScene {
     // While the take plays, the 3D view is framed on the whole screen like the take's last frame.
     this.insetHold = true;
     this.insetEase = null;
+    this.frameK = 0;
+    this.sunBlend = 0;
     this.frameInsets(NO_INSETS);
     // The glide starts on Mariam at her place: from beside another model she is first there again.
     this.room.setPose(null);
@@ -352,9 +414,11 @@ export class ShowroomScene extends DrawnScene {
 
   /** Any held or easing insets give way to the page's at once (back in the room, a new visit). */
   private dropInsetHold() {
+    this.sunBlend = null;
     if (!this.insetHold && !this.insetEase) return;
     this.insetHold = false;
     this.insetEase = null;
+    this.frameK = null;
     super.setInsets(this.realInsets);
   }
 
