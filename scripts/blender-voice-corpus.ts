@@ -44,6 +44,13 @@ for (const b of BLOCKS) {
 // "Nice to meet you, <name>." is said without the name.
 add("en", "Nice to meet you.");
 add("ka", "სასიამოვნოა.");
+// AIL-376 N3: the search tail, the empty visit summary and the idle nudge.
+add("en", "The first 24 are lit on the model.");
+add("ka", "პირველი 24 მაკეტზე ავანთე.");
+add("en", "Your visit: nothing saved this time. You're always welcome.");
+add("ka", "თქვენი ვიზიტი: ამჯერად არაფერი შეგვინახავს. ყოველთვის მობრძანდით.");
+add("en", "Shall I find something for you?");
+add("ka", "მოგიძებნოთ რამე?");
 
 const qs = new Set<string>([
   "How much is a flat?", "Mortgage?", "Is there parking?", "When is it finished?", "In what condition is it handed over?",

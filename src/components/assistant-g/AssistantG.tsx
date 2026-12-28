@@ -267,12 +267,20 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   /* ---------------- voice ---------------- */
 
   const voiceQueue = useRef<VoiceQueue | null>(null);
+  // Blender variant: each visitor action (a message, a chip, a tap on the model) starts a new reply.
+  // The messages of one reply are spoken one after another; only the visitor's next action cuts them.
+  const replyGen = useRef(0);
+  const voiceGen = useRef(-1);
   const speak = useCallback(
-    (text: string, l: Lang) => {
+    (text: string, l: Lang, gen?: number) => {
       const a = audioRef.current;
       if (!a) return;
-      voiceQueue.current?.stop();
-      a.pause();
+      const follow = variant === "blender" && gen !== undefined && gen === voiceGen.current;
+      voiceGen.current = gen ?? -1;
+      if (!follow) {
+        voiceQueue.current?.stop();
+        a.pause();
+      }
       if (!voiceRef.current) return;
       const key = l === "ka" ? voiceKey(text) : null;
       // Blender variant: every answer is spoken, sentence by sentence, in Georgian and English
@@ -280,7 +288,9 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       if (variant === "blender" && !(key && G_VOICE.has(key))) {
         const files = voiceFiles(text, l);
         if (files.length) {
-          (voiceQueue.current ??= new VoiceQueue(a)).play(files);
+          const q = (voiceQueue.current ??= new VoiceQueue(a));
+          if (follow) q.append(files);
+          else q.play(files);
           return;
         }
         // No Blender recording: G's own recording of the line, if it has one (below).
@@ -307,6 +317,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
 
   const push = useCallback((m: Omit<Msg, "id" | "time">) => {
     const msg: Msg = { ...m, id: idRef.current++, time: now() };
+    if (m.from === "me") replyGen.current++;
     setMessages((list) => [...list, msg]);
     if (m.from === "mariam" && !openRef.current) setUnread((n) => n + 1);
     return msg.id;
@@ -315,6 +326,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   /** Mariam writes: a typing indicator, then the message; she says it aloud if it is recorded. */
   const mariam = useCallback(
     (items: (Omit<Msg, "id" | "time" | "from" | "lang"> & { lang?: Lang; voice?: boolean; say?: string })[]) => {
+      const gen = replyGen.current;
       queue.current = queue.current.then(async () => {
         for (const it of items) {
           const len = it.text?.length ?? 20;
@@ -324,7 +336,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           setTyping(false);
           const l = it.lang ?? langRef.current;
           push({ ...it, from: "mariam", lang: l });
-          if (it.text && it.voice !== false) speak(it.say ?? it.text, l);
+          if (it.text && it.voice !== false) speak(it.say ?? it.text, l, gen);
         }
       });
     },
@@ -386,6 +398,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       if (sc && proj !== prevProj) sc.mariamTo(proj);
       if (sc && p.level === "block" && p.block) sc.gesture("point", p.block);
       window.setTimeout(() => sceneRef.current && setTargets(sceneRef.current.targets()), 30);
+      if (how === "model" || how === "crumb" || how === "back") replyGen.current++;
       if (how === "silent") return;
       const l = langRef.current;
       if (how === "model" || how === "crumb" || how === "back") note(l === "ka" ? `თქვენ გახსენით: ${placeName(p, l)}` : `You opened ${placeName(p, l)}`);
@@ -454,7 +467,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
         mariam([{ text: LINES.buy[l], lang: l }]);
       }
       const items: Parameters<typeof mariam>[0] = [];
-      const text = r.text[l];
+      // Blender variant: a goodbye is said once, by endVisit, not again by the engine's reply text.
+      const text = variant === "blender" && r.act?.type === "bye" ? "" : r.text[l];
       const share = r.share ? `${window.location.origin}${withBase(LANG_PATH[l])}?list=${shortRef.current.join(",")}` : undefined;
       if (text || r.cards || r.form || r.unitCard || r.projectCard || share)
         items.push({ text: text || undefined, lang: l, cards: r.cards, all: r.all, chips: r.form ? undefined : r.chips, unitCard: r.unitCard, projectCard: r.projectCard, share });
@@ -462,7 +476,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       if (items.length) mariam(items);
       if (r.then) post(r.then, l);
     },
-    [go, mariam, runAct, LANG_PATH],
+    [go, mariam, runAct, LANG_PATH, variant],
   );
 
   const ask = useCallback(

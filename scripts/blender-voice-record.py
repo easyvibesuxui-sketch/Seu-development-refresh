@@ -49,7 +49,7 @@ def key(lang, s):
 
 
 # Dynamic sentences (counts of search results, lit models) are not pre-recorded.
-DYNAMIC = re.compile(r"^(?:ვიპოვე \d|I found \d|პირველი \d+ მაკეტ|I've lit the first \d)")
+DYNAMIC = re.compile(r"^(?:ვიპოვე \d|I found \d|I've lit the first \d)")
 
 U = ["", "ერთი", "ორი", "სამი", "ოთხი", "ხუთი", "ექვსი", "შვიდი", "რვა", "ცხრა", "ათი", "თერთმეტი",
      "თორმეტი", "ცამეტი", "თოთხმეტი", "თხუთმეტი", "თექვსმეტი", "ჩვიდმეტი", "თვრამეტი", "ცხრამეტი"]
