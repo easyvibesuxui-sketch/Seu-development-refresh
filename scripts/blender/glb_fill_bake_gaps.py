@@ -4,11 +4,12 @@ The bake leaves the space between islands black, and the islands are packed only
 On the page the GPU mip-maps the bake, so at any distance those black gaps bleed into the island
 edges and every joint between wall pieces (piers, lintels, corners) shows a thin dark line.
 This pads each island outwards with its own edge colour (push-pull fill), so the mip levels keep the
-island colour at the borders. Island content is not changed, apart from the one texel ring at each
-island edge that the WebP encoder had already darkened.
+island colour at the borders. Island content is not changed, apart from a thin ring at each island
+edge (--ring texels, default 2) that the WebP encoder and the bake had already darkened.
 
 Usage (system Python with Pillow + numpy, not Blender's):
-    python3 scripts/blender/glb_fill_bake_gaps.py public/assistant-g-blender/room.glb [--quality 88]
+    python3 scripts/blender/glb_fill_bake_gaps.py public/assistant-g-blender/room.glb [--quality 88] [--ring 2]
+Run it once on the glb room.py exported (a second run finds no background left to fill).
 Only images used by materials named baked_* are touched.
 """
 
@@ -45,13 +46,19 @@ def push_pull(rgb, valid):
     return col
 
 
-def fill(img_bytes, quality):
+def fill(img_bytes, quality, ring_texels):
     im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
     rgb = np.asarray(im).astype(np.float64)
     empty = rgb.max(2) <= EMPTY_MAX
-    # Also drop the one texel ring around each gap: the encoder blurred black into it.
+    # Also drop a ring of texels around each gap: the encoder blurred black into the first one, and the
+    # bake darkens island borders where their samples fall just inside the neighbouring wall piece
+    # (the joints between piers, lintels and the door surround). Two texels clear both at the shell's
+    # and the facade's bake size.
     ring = empty.copy()
-    ring[1:] |= empty[:-1]; ring[:-1] |= empty[1:]; ring[:, 1:] |= empty[:, :-1]; ring[:, :-1] |= empty[:, 1:]
+    for _ in range(ring_texels):
+        grown = ring.copy()
+        grown[1:] |= ring[:-1]; grown[:-1] |= ring[1:]; grown[:, 1:] |= ring[:, :-1]; grown[:, :-1] |= ring[:, 1:]
+        ring = grown
     out = rgb.copy()
     filled = push_pull(rgb, ~ring)
     out[ring] = filled[ring]
@@ -64,6 +71,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("glb")
     ap.add_argument("--quality", type=int, default=88)
+    ap.add_argument("--ring", type=int, default=2, help="texels dropped and refilled at each island border (default 2)")
     args = ap.parse_args()
 
     data = open(args.glb, "rb").read()
@@ -86,7 +94,7 @@ def main():
     views = [binary[v.get("byteOffset", 0) : v.get("byteOffset", 0) + v["byteLength"]] for v in gltf["bufferViews"]]
     for i in sorted(targets):
         img = gltf["images"][i]
-        new, frac = fill(views[img["bufferView"]], args.quality)
+        new, frac = fill(views[img["bufferView"]], args.quality, args.ring)
         print(f"{img.get('name', i)}: {frac:.1%} background filled, {len(views[img['bufferView']])} -> {len(new)} bytes")
         views[img["bufferView"]] = new
 

@@ -9,6 +9,8 @@
  */
 import { writeFileSync, readFileSync, existsSync } from "node:fs";
 import { reply, TEXT, CHIPS, BLOCKS, bedChips, type Ctx, type Place, type Reply } from "@/components/assistant-g/engine";
+import { blockLine, freeIn, unitsOn } from "@/components/assistant-g/data";
+import { LINES, freeLine } from "@/data/assistant";
 import { enableBlenderKnowledge, K } from "@/components/assistant-g-blender/knowledge";
 import { splitSpoken } from "@/components/assistant-g-blender/voice";
 
@@ -26,6 +28,22 @@ const addLine = (l: unknown) => {
 };
 Object.values(TEXT).forEach(addLine);
 Object.values(K).forEach(addLine);
+// Navigation lines the page says (AIL-372 S2): project lines, the block line, the floor lines.
+Object.values(LINES).forEach(addLine);
+for (const b of BLOCKS) {
+  for (const lang of ["ka", "en"] as const) add(lang, blockLine(b, freeIn(b.id), lang));
+  for (let f = 1; f <= b.floors; f++) {
+    const list = unitsOn(b.id, f);
+    addLine(freeLine(f, list.filter((u) => u.status === "available").length, list.length));
+    if (f >= 2) {
+      add("en", `Floor ${f} of Block ${b.n}.`);
+      add("ka", `მე-${b.n} ბლოკის მე-${f} სართული.`);
+    }
+  }
+}
+// "Nice to meet you, <name>." is said without the name.
+add("en", "Nice to meet you.");
+add("ka", "სასიამოვნოა.");
 
 const qs = new Set<string>([
   "How much is a flat?", "Mortgage?", "Is there parking?", "When is it finished?", "In what condition is it handed over?",
@@ -39,6 +57,13 @@ const qs = new Set<string>([
   "ლიფტი?", "უსაფრთხოა?", "კონსტრუქცია", "კომერციული ფართი?", "SEU ბარათი", "გამარჯობა", "როგორ ხარ?", "მადლობა", "ვინ ხარ?",
   "სად მდებარეობს?", "კონტაქტი", "ჭერის სიმაღლე", "შავი კარკასი", "თეთრი კარკასი", "მწვანე კარკასი", "აეროპორტი", "ავტობუსი",
   "საბავშვო ბაღი", "განვადება", "ფასდაკლება", "ზომები", "თბილისის ზღვა",
+  // AIL-372 M2-M4: questions with their own answer per project.
+  "Where is Green Yard?", "Where is Vasilisko?", "What is the address of Vasilisko?", "How many floors?", "Is there a playground?",
+  "What is there in the complex?", "Is the window view good?", "Is the apartment complete with furniture?", "Is it ready to move in?",
+  "What is nearby?", "Is there a shop nearby?", "Is there a school nearby?", "What are the service fees?",
+  "სად არის გრინ იარდი?", "ვასილისკოს მისამართი?", "რამდენსართულიანია?", "სათამაშო მოედანი არის?", "კომპლექსში რა არის?",
+  "ფანჯრიდან ხედი კარგია?", "ბინა ავეჯით სრულდება?", "საცხოვრებლად მზადაა?", "რა არის ახლოს?", "მაღაზია ახლოსაა?",
+  "მომსახურების საფასური რამდენია?",
 ]);
 const chipLabels = [...Object.values(CHIPS), ...bedChips()].map((c) => c.label);
 for (const l of chipLabels) {

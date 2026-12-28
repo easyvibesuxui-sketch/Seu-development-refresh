@@ -1352,3 +1352,9 @@
     left: 0;
   }
 }
+
+/* Blender variant (AIL-342): on phones the season chips wrap instead of hiding "Today" off the edge. */
+.mobile .sun .seasonsWrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}

@@ -17,7 +17,7 @@ import VOICE from "@/data/voice.json";
 import { VoiceQueue, voiceFiles } from "@/components/assistant-g-blender/voice";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
 import { langOf } from "@/lib/i18n";
-import { BLOCKS, OFFICE, PROJECTS, SITE, STATUS, VIEW, viewEn, blockById, bedroomsText, handoverText, handoverMid, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
+import { BLOCKS, OFFICE, PROJECTS, SITE, STATUS, VIEW, viewEn, blockById, bedroomsText, blockLine, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
 import { CHIPS, TEXT, bedChips, dayKey, fromDayKey, placeOf, reply as engineReply, replyWholeWords, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
 import { daylight, hhmm, nowMinutes, seasonDate, sunAt, sunSentence, type Season } from "./sun";
 import Phone, { DAY_FMT, type Msg, type SheetMode } from "./Phone";
@@ -279,8 +279,11 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       // (G's recorded greeting stays as it is).
       if (variant === "blender" && !(key && G_VOICE.has(key))) {
         const files = voiceFiles(text, l);
-        if (files.length) (voiceQueue.current ??= new VoiceQueue(a)).play(files);
-        return;
+        if (files.length) {
+          (voiceQueue.current ??= new VoiceQueue(a)).play(files);
+          return;
+        }
+        // No Blender recording: G's own recording of the line, if it has one (below).
       }
       if (!key) return;
       // The greeting and "finished" recordings live in G's own folder; the rest are read from /assistant/.
@@ -311,7 +314,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
 
   /** Mariam writes: a typing indicator, then the message; she says it aloud if it is recorded. */
   const mariam = useCallback(
-    (items: (Omit<Msg, "id" | "time" | "from" | "lang"> & { lang?: Lang; voice?: boolean })[]) => {
+    (items: (Omit<Msg, "id" | "time" | "from" | "lang"> & { lang?: Lang; voice?: boolean; say?: string })[]) => {
       queue.current = queue.current.then(async () => {
         for (const it of items) {
           const len = it.text?.length ?? 20;
@@ -321,7 +324,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           setTyping(false);
           const l = it.lang ?? langRef.current;
           push({ ...it, from: "mariam", lang: l });
-          if (it.text && it.voice !== false) speak(it.text, l);
+          if (it.text && it.voice !== false) speak(it.say ?? it.text, l);
         }
       });
     },
@@ -351,10 +354,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
         const free = freeIn(b.id);
         mariam([
           {
-            text:
-              l === "ka"
-                ? `ბლოკი ${b.n}: ${b.floors} სართული, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, ჩაბარება: ${handoverText(b, l)}`}. თავისუფალია ${free} ბინა. მიიტანეთ სართულზე და გეტყვით, რა არის თავისუფალი.`
-                : `Block ${b.n}: ${b.floors} floors, ${blockStatus(b, l)}${b.status === "delivered" ? "" : `, handover ${handoverMid(b, l)}`}. ${free} apartments are free. Point at a floor and I'll tell you what is free on it.`,
+            text: blockLine(b, free, l),
           },
         ]);
       } else if (p.level === "floor" && p.block && p.floor) {
@@ -374,6 +374,11 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       const prev = placeRef.current;
       placeRef.current = p;
       setPlace(p);
+      // Blender variant: a tapped flat's label (touch has no pointer-leave) goes when the place changes.
+      if (variant === "blender") {
+        window.clearTimeout(hoverTimer.current);
+        setHover(null);
+      }
       const sc = sceneRef.current;
       sc?.setPlace(p);
       const proj = p.level === "room" ? null : (p.project ?? null);
@@ -387,7 +392,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       if (how === "back" || p.level === "room") return;
       levelMessage(p);
     },
-    [levelMessage, note, placeName],
+    [levelMessage, note, placeName, variant],
   );
 
   const back = useCallback(() => {
@@ -475,7 +480,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
         nameRef.current = nm;
         // A name is not a choice of language: she keeps the page's language.
         const pl = langRef.current;
-        mariam([{ text: pl === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, lang: pl }, { text: pl === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: pl, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        // Blender variant: the recorded line is said without the name (the chat still shows it).
+        mariam([{ text: pl === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, say: variant === "blender" ? (pl === "ka" ? "სასიამოვნოა." : "Nice to meet you.") : undefined, lang: pl }, { text: pl === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: pl, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
       };
       // "My name is Nika" works at any moment.
       const intro = introName(text);
@@ -506,7 +512,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       }
       post(r, l);
     },
-    [mariam, post, chatBack, backByChat],
+    [mariam, post, chatBack, backByChat, variant],
   );
 
   const send = useCallback(
@@ -1131,7 +1137,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
               style={{ "--rise": `${((Math.max(rise, 360) - 360) / 960) * 100}%`, "--set": `${((Math.min(set, 1320) - 360) / 960) * 100}%` } as CSSProperties}
             />
           </div>
-          <div className={s.seasons} role="group" aria-label={lang === "ka" ? "სეზონი" : "Season"}>
+          <div className={variant === "blender" ? `${s.seasons} ${s.seasonsWrap}` : s.seasons} role="group" aria-label={lang === "ka" ? "სეზონი" : "Season"}>
             {(["winter", "equinox", "summer", "today"] as Season[]).map((v) => (
               <button key={v} type="button" className={s.seasonBtn} aria-pressed={season === v} onClick={() => pickSeason(v)}>
                 {tr(UI[v], lang)}
