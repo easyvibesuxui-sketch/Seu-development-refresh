@@ -24,8 +24,8 @@ export const MODEL_RECTS: Record<ProjectId, { x0: number; x1: number; y0: number
   vasilisko: { x0: 0.686, x1: 0.799, y0: 0.37, y1: 0.64 },
 };
 
-/** Where the room view rests across the still (between Mariam and the middle model). */
-const REST_X = 0.49;
+/** Where the room view rests across the still: Mariam, Green Yard and Varketili in the free part of the screen. */
+const REST_X = 0.43;
 const PHONE_X = 0.44;
 
 export type Layout = "room" | "frame";
@@ -134,7 +134,9 @@ export class KlingRoom {
       x = Math.min(-F.x * W, Math.max(vw - (F.x + F.w) * W, x));
       y = vh / 2 - (F.y + F.h / 2) * H;
     } else {
-      H = vh;
+      // On a phone the chat sheet covers the bottom: the room only needs to fill the part above it.
+      const avail = this.mobile ? Math.max(vh * 0.42, vh - this.insets.bottom) : vh;
+      H = avail;
       W = H * RATIO;
       if (W < vw) {
         W = vw;
@@ -146,7 +148,7 @@ export class KlingRoom {
       const mid = (vw - this.insets.right) / 2;
       x = mid - base * W - this.pan * free * 0.18;
       x = Math.min(0, Math.max(vw - W, x));
-      y = (vh - H) / 2;
+      y = this.mobile ? Math.min(0, avail - H) : (vh - H) / 2;
     }
     this.rect = { x, y, w: W, h: H };
     const b = this.box.style;

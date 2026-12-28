@@ -8,13 +8,13 @@
  */
 
 import * as THREE from "three";
-import { STOREY, type ProjectId } from "@/components/assistant-g/data";
+import { STOREY, type ProjectId, type Unit, type unitPlan } from "@/components/assistant-g/data";
 import type { Place } from "@/components/assistant-g/engine";
 import { ShowroomScene as DrawnScene, type SceneEvents, type Target } from "@/components/assistant-g/scene";
 import { WALKS } from "@/data/assistant";
 import { withBase } from "@/data/projects";
 import { KlingRoom, MODEL_RECTS } from "./room";
-import { facadeMaterials, mapBox, tex, topMaterials } from "./textures";
+import { facadeMaterials, mapBox, setNight, streetTop, tex, tileTop, topMaterials, woodMaterial } from "./textures";
 
 export { webglAvailable } from "@/components/assistant-g/scene";
 export type { Target, TargetKind, SceneEvents } from "@/components/assistant-g/scene";
@@ -29,6 +29,9 @@ const GLIDES: Partial<Record<ProjectId, string>> = {};
 const BUILDING = "f5f2ec";
 const GROUND_STOREY = "e9e4dc";
 const LAWN = "b9c9b5";
+const ROAD = "c9c5bf";
+const PATH = "efebe4";
+const BASE = "e7e2da";
 
 const FACADE_BY_BLOCK: Record<string, string> = { v2: "facade-grey", v3: "facade-red", v4: "facade-grey", v6: "facade-red", v7: "facade-white", v8: "facade-grey", v9: "facade-white" };
 
@@ -66,7 +69,8 @@ export class ShowroomScene extends DrawnScene {
     const roof = "roof";
     for (const [id, parts] of this.blocks) {
       const strip = FACADE_BY_BLOCK[id] ?? "facade-grey";
-      const mats = facadeMaterials(strip, roof);
+      const night = strip.replace("facade-", "night-");
+      const mats = facadeMaterials(strip, roof, night);
       parts.floors.forEach((m, f) => {
         if (!m) return;
         if (f === 1) {
@@ -74,15 +78,18 @@ export class ShowroomScene extends DrawnScene {
           m.material = facadeMaterials("ground-floor", roof);
           return;
         }
-        mapBox(m.geometry);
+        mapBox(m.geometry, 1, f);
         m.material = mats;
       });
       mapBox(parts.roof.geometry, 0.3);
       parts.roof.material = facadeMaterials(strip, roof);
-      // Windows are in the façade pictures; the lit ones at night come from the night strips.
+      // Windows are in the façade pictures; the lit ones at night come from the night pictures.
       parts.windows.visible = false;
+      parts.lit.visible = false;
     }
-    for (const [, m] of this.models) {
+    const wood = woodMaterial();
+    for (const [pid, m] of this.models) {
+      const tower = pid === "green-yard" ? "facade-gy" : pid === "vasilisko" ? "facade-vas" : "facade-white";
       m.group.traverse((o) => {
         if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
         const mat = o.material as THREE.MeshStandardMaterial;
@@ -93,19 +100,132 @@ export class ShowroomScene extends DrawnScene {
         if (hex === BUILDING && p.height >= STOREY - 0.4 && p.height <= STOREY) {
           // A storey of Green Yard or Vasilisko.
           mapBox(o.geometry);
-          o.material = facadeMaterials("facade-white", roof);
+          o.material = facadeMaterials(tower, roof);
         } else if (hex === BUILDING && p.height > STOREY) {
           mapBox(o.geometry, Math.round(p.height / STOREY));
-          o.material = facadeMaterials("facade-white", roof);
+          o.material = facadeMaterials(tower, roof);
+        } else if (hex === BUILDING && p.height < 1.2 && p.width > 10) {
+          // A tower's roof slab.
+          mapBox(o.geometry, 0.3);
+          o.material = facadeMaterials(tower, roof);
         } else if (hex === GROUND_STOREY) {
           mapBox(o.geometry);
           o.material = facadeMaterials("ground-floor", roof);
         } else if (hex === LAWN) {
           o.material = topMaterials("courtyard", "#b9c9b5");
+        } else if (hex === ROAD && p.height < 0.5) {
+          streetTop(o.geometry);
+          o.material = topMaterials("street", "#9a9893", 1);
+        } else if (hex === PATH) {
+          tileTop(o.geometry, 3);
+          o.material = topMaterials("floor-tile", "#e4dfd6", 1);
+        } else if (hex === BASE && p.height >= 1) {
+          // The model's base: paving on top, the Kling oak on its sides.
+          tileTop(o.geometry, 14);
+          const top = new THREE.MeshStandardMaterial({ map: tex("floor-tile"), roughness: 0.95, metalness: 0 });
+          o.material = [wood, wood, top, wood, wood, wood];
         } else if (hex === "6d7680" && p.width === 1.5) {
           o.visible = false; // drawn windows of the finished towers
         }
       });
+    }
+  }
+
+  protected applySun(dt: number) {
+    super.applySun(dt);
+    setNight(this.nightK);
+  }
+
+  /* ---------------- inside a floor: Kling floors and furniture ---------------- */
+
+  private furnAspect: Record<string, number> = { bed: 0.8, sofa: 1.1, dining: 0.9, bathtub: 0.45, basin: 1.4, toilet: 0.6 };
+  private furnMats = new Map<string, THREE.MeshStandardMaterial>();
+
+  private furnMat(name: string) {
+    let m = this.furnMats.get(name);
+    if (!m) {
+      const t = new THREE.TextureLoader().load(withBase(`/assistant-g-kling/tex/furn-${name}.png`));
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      m = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 0.85, metalness: 0 });
+      this.furnMats.set(name, m);
+    }
+    return m;
+  }
+
+  /** A Kling piece of furniture seen from above, lying on the floor: `w` across, its depth from the picture; `turn` around the vertical. */
+  private piece(g: THREE.Group, name: string, w: number, x: number, z: number, turn: number) {
+    const d = w / (this.furnAspect[name] ?? 1);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), this.furnMat(name));
+    m.rotation.set(-Math.PI / 2, 0, turn);
+    m.position.set(x, 0.1, z);
+    m.receiveShadow = true;
+    g.add(m);
+    return d;
+  }
+
+  protected furnish(g: THREE.Group, plans: { u: Unit; p: ReturnType<typeof unitPlan> }[]) {
+    const wood = woodMaterial();
+    const tileMat = new THREE.MeshStandardMaterial({ map: tex("floor-tile"), roughness: 0.9, metalness: 0 });
+    for (const { u, p } of plans) {
+      for (const room of p.rooms) {
+        const r = room.rect;
+        const cx = (r.x0 + r.x1) / 2;
+        const cz = (r.z0 + r.z1) / 2;
+        const w = r.x1 - r.x0;
+        const d = r.z1 - r.z0;
+        const inner = u.facing === "N" ? r.z1 : r.z0; // wall away from the façade
+        const dir = u.facing === "N" ? -1 : 1; // towards the façade
+        // The picture's top towards the inner wall.
+        const turn = dir === 1 ? Math.PI : 0;
+        if (room.kind === "bathroom" || room.kind === "wc" || room.kind === "kitchen") {
+          // Stone tiles on wet floors and in the kitchen.
+          const f = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.12, d - 0.12), tileMat);
+          f.rotation.x = -Math.PI / 2;
+          f.position.set(cx, 0.09, cz);
+          f.receiveShadow = true;
+          const uv = f.geometry.getAttribute("uv") as THREE.BufferAttribute;
+          for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / 2.4), uv.getY(i) * (d / 2.4));
+          g.add(f);
+        }
+        if (room.kind === "bedroom") {
+          const bw = Math.min(1.6, w - 0.8);
+          const len = bw / this.furnAspect.bed;
+          this.piece(g, "bed", bw, cx, inner + dir * (len / 2 + 0.1), turn);
+        } else if (room.kind === "living") {
+          const sw = Math.min(2.6, w - 0.6);
+          const len = sw / this.furnAspect.sofa;
+          this.piece(g, "sofa", sw, cx, inner + dir * (len / 2 + 0.15), turn);
+        } else if (room.kind === "kitchen") {
+          g.add(this.box(w - 0.3, 0.9, 0.6, wood, cx, 0.45, inner + dir * 0.4));
+          const tw = Math.min(1.5, w - 0.7);
+          this.piece(g, "dining", tw, cx, cz + dir * 0.6, turn);
+        } else if (room.kind === "bathroom") {
+          const bw = Math.min(0.8, w * 0.35);
+          this.piece(g, "bathtub", bw, r.x0 + bw / 2 + 0.1, cz, 0);
+          this.piece(g, "basin", Math.min(0.8, w * 0.35), r.x1 - 0.5, inner + dir * 0.35, turn);
+        } else if (room.kind === "wc") {
+          this.piece(g, "toilet", Math.min(0.45, w - 0.3), cx, inner + dir * 0.4, turn);
+        } else if (room.kind === "storage") {
+          g.add(this.box(w - 0.3, 1.8, 0.45, wood, cx, 0.95, cz));
+        }
+      }
+    }
+  }
+
+  protected buildDetail(blockId: string, floor: number) {
+    super.buildDetail(blockId, floor);
+    // Oak floors in the flats, tinted by status (free, reserved, sold; the labels say it in words too).
+    for (const t of this.unitTiles.values()) {
+      const mat = t.material as THREE.MeshStandardMaterial;
+      if (mat.map) continue;
+      const p = (t.geometry as THREE.BoxGeometry).parameters;
+      const oak = tex("floor-oak").clone();
+      oak.repeat.set(p.width / 4, p.depth / 4);
+      oak.needsUpdate = true;
+      mat.map = oak;
+      mat.color.lerp(new THREE.Color("#ffffff"), 0.45);
+      mat.needsUpdate = true;
     }
   }
 
