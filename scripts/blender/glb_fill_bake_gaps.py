@@ -8,7 +8,10 @@ island colour at the borders. Island content is not changed, apart from a thin r
 edge (--ring texels, default 2) that the WebP encoder and the bake had already darkened.
 
 Usage (system Python with Pillow + numpy, not Blender's):
-    python3 scripts/blender/glb_fill_bake_gaps.py public/assistant-g-blender/room.glb [--quality 88] [--ring 2]
+    python3 scripts/blender/glb_fill_bake_gaps.py public/assistant-g-blender/room.glb [--quality 88] [--ring 2] [--masks DIR]
+With --masks (island masks from bake_masks.py, run on the saved bake) the whole bake margin is replaced,
+not only its black part: Blender fills the margin from the neighbouring face, which at wall joints is
+the dark end face inside the wall, and that strip showed as a thin line along the joint (door, piers).
 Run it once on the glb room.py exported (a second run finds no background left to fill).
 Only images used by materials named baked_* are touched.
 """
@@ -16,6 +19,7 @@ Only images used by materials named baked_* are touched.
 import argparse
 import io
 import json
+import os
 import struct
 
 import numpy as np
@@ -46,10 +50,34 @@ def push_pull(rgb, valid):
     return col
 
 
-def fill(img_bytes, quality, ring_texels):
+DILATE = 8  # texels around each island filled from its own edge (the margin between islands is ~6)
+
+
+def dilate(rgb, valid, steps):
+    """Grows the valid texels outwards one texel per step (mean of the valid 4-neighbours); NaN = not reached."""
+    col = np.where(valid[..., None], rgb, np.nan)
+    for _ in range(steps):
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(valid.shape)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            sh = np.roll(np.roll(col, dy, 0), dx, 1)
+            ok = ~np.isnan(sh[..., 0])
+            acc[ok] += sh[ok]
+            cnt += ok
+        todo = np.isnan(col[..., 0]) & (cnt > 0)
+        col[todo] = acc[todo] / cnt[todo][:, None]
+    return col
+
+
+def fill(img_bytes, quality, ring_texels, cover=None):
     im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
     rgb = np.asarray(im).astype(np.float64)
     empty = rgb.max(2) <= EMPTY_MAX
+    if cover is not None and cover.shape == empty.shape:
+        # Everything outside the islands is margin, including the strips Blender's bake margin copied
+        # from the hidden end faces next to each joint (dark, but brighter than EMPTY_MAX).
+        empty |= cover == 0
+        ring_texels = min(ring_texels, 1)  # only the inner texel the WebP encoder blurred
     # Also drop a ring of texels around each gap: the encoder blurred black into the first one, and the
     # bake darkens island borders where their samples fall just inside the neighbouring wall piece
     # (the joints between piers, lintels and the door surround). Two texels clear both at the shell's
@@ -62,6 +90,11 @@ def fill(img_bytes, quality, ring_texels):
     out = rgb.copy()
     filled = push_pull(rgb, ~ring)
     out[ring] = filled[ring]
+    # The texels next to each island take that island's own edge colour (the push-pull cells are
+    # aligned to powers of two, so on their own they can pull a neighbouring island's colour in).
+    near = dilate(rgb, ~ring, DILATE)
+    got = ~np.isnan(near[..., 0])
+    out[got & ring] = near[got & ring]
     buf = io.BytesIO()
     Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8)).save(buf, "WEBP", quality=quality, method=6)
     return buf.getvalue(), float(empty.mean())
@@ -72,6 +105,7 @@ def main():
     ap.add_argument("glb")
     ap.add_argument("--quality", type=int, default=88)
     ap.add_argument("--ring", type=int, default=2, help="texels dropped and refilled at each island border (default 2)")
+    ap.add_argument("--masks", help="folder with room_<group>.npy island masks from bake_masks.py (then --ring is not needed)")
     args = ap.parse_args()
 
     data = open(args.glb, "rb").read()
@@ -85,16 +119,21 @@ def main():
         t = gltf["textures"][tex_index]
         return t.get("extensions", {}).get("EXT_texture_webp", {}).get("source", t.get("source"))
 
-    targets = set()
+    targets = {}
     for m in gltf["materials"]:
         bct = m.get("pbrMetallicRoughness", {}).get("baseColorTexture")
         if m.get("name", "").startswith("baked_") and bct:
-            targets.add(source(bct["index"]))
+            targets[source(bct["index"])] = m["name"][len("baked_") :]
 
     views = [binary[v.get("byteOffset", 0) : v.get("byteOffset", 0) + v["byteLength"]] for v in gltf["bufferViews"]]
     for i in sorted(targets):
         img = gltf["images"][i]
-        new, frac = fill(views[img["bufferView"]], args.quality, args.ring)
+        cover = None
+        if args.masks:
+            path = os.path.join(args.masks, f"room_{targets[i]}.npy")
+            cover = np.load(path) if os.path.exists(path) else None
+            print(f"{img.get('name', i)}: mask {'room_' + targets[i] + '.npy' if cover is not None else 'missing, colour test only'}")
+        new, frac = fill(views[img["bufferView"]], args.quality, args.ring, cover)
         print(f"{img.get('name', i)}: {frac:.1%} background filled, {len(views[img['bufferView']])} -> {len(new)} bytes")
         views[img["bufferView"]] = new
 

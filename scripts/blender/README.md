@@ -10,7 +10,8 @@ Run with the portable Blender on the server (headless, `nice`):
     B=~/.local/blender/blender.sh
     $B -b --factory-startup --python scripts/blender/room.py -- preview      # quick Cycles previews
     $B -b --factory-startup --python scripts/blender/room.py -- bake         # bake light, write room.glb
-    python3 scripts/blender/glb_fill_bake_gaps.py public/assistant-g-blender/room.glb  # after every room bake
+    $B -b $AIL336_SCRATCH/room_baked.blend --python scripts/blender/bake_masks.py -- $AIL336_SCRATCH/masks
+    python3 scripts/blender/glb_fill_bake_gaps.py public/assistant-g-blender/room.glb --masks $AIL336_SCRATCH/masks  # after every room bake
     $B -b --factory-startup --python scripts/blender/models.py -- bake       # green-yard, vasilisko, varketili
     $B -b --factory-startup --python scripts/blender/furniture.py -- bake
     $B -b --factory-startup --python scripts/blender/mariam.py -- export     # preview pose=walk@8 for stills
@@ -21,8 +22,10 @@ Output goes to `public/assistant-g-blender/` (about 1.7 MB in total). Renders an
 
 - `room.glb`: floor, shell and furniture, each with Cycles light baked into one texture (shown unlit in
   the browser); the glass doors stay separate so the intro can slide them. The bake leaves the gaps
-  between UV islands black and the browser mip-maps the texture, so run `glb_fill_bake_gaps.py` after
-  each bake: without it every joint between wall pieces shows a thin dark line. Not baked: the scanned money
+  between UV islands black, and its margin copies the neighbouring face across each edge, which at wall
+  joints is the dark end face hidden inside the wall; the browser filters and mip-maps the texture, so
+  run `bake_masks.py` and `glb_fill_bake_gaps.py --masks` after each bake: without them every joint
+  between wall pieces (piers, lintels, the wall above the door) shows a dark line. Not baked: the scanned money
   trees in the pots (`plant_*`, lit live, leaves cut out by alpha) and the street view in the windows
   (`room_outside`, a slice of a panorama photo on a cylinder, shown as is).
   Inputs outside the repo (env `ROOM_FIX3` and `PH_TEX`; durable copy on the server in
