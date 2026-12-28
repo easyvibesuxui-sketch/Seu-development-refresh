@@ -76,11 +76,12 @@ const VARKETILI = L(
   "SEU ვარკეთილი თბილისის ზღვასთან ახლოსაა. შეეხეთ კორპუსს, მერე სართულს და ნახავთ, რა არის თავისუფალი; ან მითხარით, რას ეძებთ.",
 );
 
-/** "drawn": everything drawn in code (/assistant-g/); "blender": the same visit with Blender-made 3D assets (/assistant-g-blender/). */
-export type GVariant = "drawn" | "blender";
+/** "drawn": everything drawn in code (/assistant-g/); "blender": the same visit with Blender-made 3D assets (/assistant-g-blender/); "kling": the room, the walk-in and Mariam as Kling pictures and clips, the models with Kling surfaces (/assistant-g-kling/). */
+export type GVariant = "drawn" | "blender" | "kling";
 const PATHS: Record<GVariant, Record<Lang, string>> = {
   drawn: { ka: "/assistant-g/", en: "/en/assistant-g/" },
   blender: { ka: "/assistant-g-blender/", en: "/en/assistant-g-blender/" },
+  kling: { ka: "/assistant-g-kling/", en: "/en/assistant-g-kling/" },
 };
 const now = () => {
   const d = new Date();
@@ -205,7 +206,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   useEffect(() => {
     let alive = true;
     let sc: ShowroomScene | null = null;
-    (variant === "blender" ? import("@/components/assistant-g-blender/scene") : import("./scene")).then(({ ShowroomScene, webglAvailable }) => {
+    (variant === "blender" ? import("@/components/assistant-g-blender/scene") : variant === "kling" ? import("@/components/assistant-g-kling/scene") : import("./scene")).then(({ ShowroomScene, webglAvailable }) => {
       if (!alive || !canvasRef.current) return;
       if (!webglAvailable()) return setGl(false);
       try {
