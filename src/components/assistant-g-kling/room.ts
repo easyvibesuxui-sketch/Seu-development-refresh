@@ -109,6 +109,15 @@ export class KlingRoom {
     if (this.layoutNow === "room") this.place(false);
   }
 
+  /** The part of the screen the phone leaves free (right on a computer, bottom on a phone). */
+  private insets = { right: 0, bottom: 0 };
+
+  setInsets(right: number, bottom: number) {
+    if (right === this.insets.right && bottom === this.insets.bottom) return;
+    this.insets = { right, bottom };
+    if (this.layoutNow === "room") this.place(true);
+  }
+
   private place(animate: boolean) {
     const { w: vw, h: vh } = this.size;
     let W: number;
@@ -133,7 +142,9 @@ export class KlingRoom {
       }
       const base = this.focus ?? (this.mobile ? PHONE_X : REST_X);
       const free = Math.max(0, W - vw);
-      x = vw / 2 - base * W - this.pan * free * 0.18;
+      // The middle of the free part of the screen (left of the phone on a computer).
+      const mid = (vw - this.insets.right) / 2;
+      x = mid - base * W - this.pan * free * 0.18;
       x = Math.min(0, Math.max(vw - W, x));
       y = (vh - H) / 2;
     }

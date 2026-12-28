@@ -158,6 +158,17 @@ export class ShowroomScene extends DrawnScene {
     c.style.opacity = on ? "1" : "0";
   }
 
+  setInsets(i: { right: number; bottom: number; top: number }) {
+    super.setInsets(i);
+    this.room?.setInsets(i.right, i.bottom);
+  }
+
+  protected applyPlace(instant: boolean) {
+    super.applyPlace(instant);
+    // The pale fog of the drawn room would wash out the Kling surfaces; the blurred room behind is enough depth.
+    this.scene.fog = null;
+  }
+
   setPlace(p: Place, instant = false) {
     const wasRoom = this.place.level === "room";
     super.setPlace(p, instant || (wasRoom && p.level !== "room"));
