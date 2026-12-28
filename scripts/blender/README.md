@@ -10,6 +10,7 @@ Run with the portable Blender on the server (headless, `nice`):
     B=~/.local/blender/blender.sh
     $B -b --factory-startup --python scripts/blender/room.py -- preview      # quick Cycles previews
     $B -b --factory-startup --python scripts/blender/room.py -- bake         # bake light, write room.glb
+    python3 scripts/blender/glb_fill_bake_gaps.py public/assistant-g-blender/room.glb  # after every room bake
     $B -b --factory-startup --python scripts/blender/models.py -- bake       # green-yard, vasilisko, varketili
     $B -b --factory-startup --python scripts/blender/furniture.py -- bake
     $B -b --factory-startup --python scripts/blender/mariam.py -- export     # preview pose=walk@8 for stills
@@ -19,7 +20,9 @@ Output goes to `public/assistant-g-blender/` (about 1.7 MB in total). Renders an
 `$AIL336_SCRATCH` (default: the agent scratch folder), never into the repo.
 
 - `room.glb`: floor, shell and furniture, each with Cycles light baked into one texture (shown unlit in
-  the browser); the glass doors stay separate so the intro can slide them. Not baked: the scanned money
+  the browser); the glass doors stay separate so the intro can slide them. The bake leaves the gaps
+  between UV islands black and the browser mip-maps the texture, so run `glb_fill_bake_gaps.py` after
+  each bake: without it every joint between wall pieces shows a thin dark line. Not baked: the scanned money
   trees in the pots (`plant_*`, lit live, leaves cut out by alpha) and the street view in the windows
   (`room_outside`, a slice of a panorama photo on a cylinder, shown as is).
   Inputs outside the repo (env `ROOM_FIX3` and `PH_TEX`; durable copy on the server in
