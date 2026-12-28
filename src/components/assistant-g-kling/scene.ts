@@ -22,8 +22,11 @@ export type { Target, TargetKind, SceneEvents } from "@/components/assistant-g/s
 /** A target placed on the room still rather than in 3D: x, y are shares of the still. */
 const STILL_Z = -9999;
 
-/** The camera glide from the room into each model (Kling); its last frame is the 3D project view. Missing ones dissolve. */
-const GLIDES: Partial<Record<ProjectId, string>> = {};
+/** The camera glide from the room into each model (Kling, option A); its last frame is the 3D project view. Missing ones dissolve. */
+const GLIDES: Partial<Record<ProjectId, string>> = { varketili: "glide-varketili", "green-yard": "glide-green-yard", vasilisko: "glide-vasilisko" };
+/** Glides play this much faster than filmed; the live 3D view takes over at this second of the take. */
+const GLIDE_RATE = 1.25;
+const GLIDE_HANDOVER = 4.1;
 
 /** G's model colours (scene.ts buildModels) and the Kling surface each one becomes. */
 const BUILDING = "f5f2ec";
@@ -32,6 +35,8 @@ const LAWN = "b9c9b5";
 const ROAD = "c9c5bf";
 const PATH = "efebe4";
 const BASE = "e7e2da";
+const TREE = "a9bca7";
+const TRUNK = "a58a6d";
 
 const FACADE_BY_BLOCK: Record<string, string> = { v2: "facade-grey", v3: "facade-red", v4: "facade-grey", v6: "facade-red", v7: "facade-white", v8: "facade-grey", v9: "facade-white" };
 
@@ -127,6 +132,12 @@ export class ShowroomScene extends DrawnScene {
         } else if (hex === "6d7680" && p.width === 1.5) {
           o.visible = false; // drawn windows of the finished towers
         }
+      });
+      // The drawn trees: the Kling courtyard pictures have their own.
+      m.group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+        const hex = (o.material as THREE.MeshStandardMaterial).color?.getHexString();
+        if (hex === TREE || hex === TRUNK) o.visible = false;
       });
     }
   }
@@ -252,11 +263,17 @@ export class ShowroomScene extends DrawnScene {
   private enterZoom(project: ProjectId) {
     const n = ++this.seq;
     const glide = GLIDES[project];
+    let shown = false;
     const reveal = () => {
-      if (n !== this.seq) return;
+      if (n !== this.seq || shown) return;
+      shown = true;
       this.roomMode = false;
       this.fadeCanvas(true, false);
-      window.setTimeout(() => n === this.seq && this.room.show(false), 500);
+      window.setTimeout(() => {
+        if (n !== this.seq) return;
+        this.room.stop();
+        this.room.show(false);
+      }, 500);
     };
     if (!glide || this.reduced) {
       reveal();
@@ -267,7 +284,10 @@ export class ShowroomScene extends DrawnScene {
     this.room.setLayout("frame");
     window.setTimeout(() => {
       if (n !== this.seq) return;
-      this.room.play(glide, { dir: "assistant-g-kling", end: null, onEnd: reveal });
+      // A little faster than filmed; the live view takes over during its last second, where the take
+      // turns from the painted model into the 3D one.
+      this.room.play(glide, { dir: "assistant-g-kling", end: null, rate: GLIDE_RATE, onEnd: reveal });
+      window.setTimeout(reveal, (GLIDE_HANDOVER / GLIDE_RATE) * 1000);
     }, 650);
   }
 
