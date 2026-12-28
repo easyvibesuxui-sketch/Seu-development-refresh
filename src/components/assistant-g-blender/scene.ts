@@ -143,7 +143,16 @@ export class ShowroomScene extends DrawnScene {
             o.material = glass;
             doors.push(o);
           } else if (/^door_[lr]_rail/.test(o.name)) rails.push(o);
-          else if (/^glow_/.test(o.name)) {
+          else if (/^plant_/.test(o.name)) {
+            // Scanned trees (Poly Haven pachira, CC0): lit live, leaves cut out by their alpha.
+            const m = o.material as THREE.MeshStandardMaterial;
+            m.transparent = false;
+            m.depthWrite = true;
+            m.alphaTest = 0.5;
+            m.side = THREE.DoubleSide;
+            o.castShadow = true;
+            o.receiveShadow = true;
+          } else if (/^glow_/.test(o.name)) {
             // Ceiling lights: brighter than white so only they (and the sky) bloom.
             o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.05, 1.85), toneMapped: false });
             o.layers.enable(GLOW);

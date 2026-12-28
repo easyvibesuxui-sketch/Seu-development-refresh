@@ -9,7 +9,7 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (OUT, SCRATCH, V, args, bake, box, camera, cylinder, denoise, export_glb, finish_geometry, glass,
@@ -27,7 +27,8 @@ SILL, HEAD = 0.45, H - 0.5
 TABLE_H = 0.78
 TABLES = [(-2.35, -1.2, 1.15, 0.95), (0.0, -1.45, 1.75, 1.2), (2.35, -1.2, 1.15, 0.95)]
 
-coll = {k: bpy.data.collections.new(k) for k in ("floor", "shell", "furniture", "outside", "live", "glass")}
+coll = {k: bpy.data.collections.new(k) for k in ("floor", "shell", "furniture", "live", "glass", "plants")}
+FIX3 = os.environ.get("ROOM_FIX3", os.path.expanduser("~/.hermes/profiles/ceo/cache/scratch/ail342/fix3"))
 for c in coll.values():
     sc.collection.children.link(c)
 
@@ -36,8 +37,10 @@ for c in coll.values():
 # nodes for anything missing. Roughness ranges, coat, sheen and AO follow the owner's photoreal spec.
 tiles = pbr("floor_oak", "floor", "#b98d5f", set_name="oak_floor", tile=1.7, tint="#fff6ea", value=1.8, sat=0.72,
             normal=0.35, rough=(0.25, 0.6), bump=0.06, ao=0.15, coat=0.05)
-wall = pbr("wall_plaster", "plaster", "#f3efe8", set_name="concrete_wall", tile=2.4, tint="#fff8ee", value=2.0, sat=0.1,
-           normal=0.15, rough=(0.85, 0.92), bump=0.015, ao=0.3)
+# Plaster kept below white (value 1.35, warm tint, stronger relief) so its trowel marks survive the bake
+# and show on the web walls the way they do in the Cycles still (owner A/B, 2026-12-28).
+wall = pbr("wall_plaster", "plaster", "#efe6da", set_name="concrete_wall", tile=1.8, tint="#f6e9d8", value=1.35, sat=0.35,
+           normal=0.5, rough=(0.85, 0.92), bump=0.03, ao=0.3)
 ceil_m = pbr("ceiling", "plaster", "#f1efea", rough=(0.88, 0.95), bump=0.01, ao=0.25)
 frame = pbr("frame", "metal", "#3e4246", rough=(0.3, 0.45), metallic=0.7, bump=0.0)
 oak = pbr("oak_veneer", "wood", "#b98d5f", set_name="wood_desk", tile=0.9, value=1.1, sat=0.95, normal=0.3,
@@ -50,8 +53,6 @@ fabric = pbr("fabric", "fabric", "#9aa79b", set_name="fabric_chair", tile=0.45, 
 fabric2 = pbr("fabric2", "fabric", "#d9cfc0", set_name="fabric_chair", tile=0.45, tint="#ffffff", sat=0.8,
               normal=0.6, rough=(0.9, 1.0), bump=0.03, sheen=0.5)
 rug_m = pbr("rug", "fabric", "#cfc6b7", rough=(0.92, 1.0), bump=0.05, sheen=0.4)
-leaf = mat("leaf", "#7f9a7c", 0.8)
-leaf2 = mat("leaf2", "#6c8a6c", 0.8)
 pot_m = pbr("pot", "stone", "#d8d0c4", rough=(0.7, 0.85), bump=0.02)
 light_m = mat("light", "#ffffff", 0.5, emit="#fff7ea", emit_strength=9.0)
 skirt = pbr("skirting", "plain", "#e7e2da", rough=(0.6, 0.8), bump=0.0)
@@ -146,31 +147,65 @@ cylinder("lamp_base", 0.075, 0.075, 0.018, metal, LX, LY + 0.009, LZ, 32, F)
 cylinder("lamp_stem", 0.008, 0.008, 0.42, metal, LX, LY + 0.22, LZ, 12, F)
 cylinder("lamp_shade", 0.06, 0.13, 0.15, lamp_shade, LX, LY + 0.47, LZ, 40, F)
 sphere("lamp_bulb", 0.028, bulb_m, LX, LY + 0.38, LZ, 2, F)
-# Plants in stone pots: by the right window and between the windows.
-import random
-random.seed(4)
+# Plants in stone pots: by the right window and between the windows. The trees are Poly Haven's
+# scanned money tree (pachira_aquatica_01, CC0): exported live with their own textures (alpha-cut
+# leaves cannot go into a bake atlas) and present during the bake so their shadows land in it.
+PACHIRA = os.environ.get("ROOM_PLANT", os.path.join(FIX3, "pachira", "pachira_aquatica_01_1k.gltf"))
+_trees = {}
 
 
-def plant(px, pz, h=1.9, n=70, r=0.27):
-    """A small olive-like tree: trunk, a few branches and a loose crown of leaf clusters."""
+def _tree(letter):
+    """The bark + leaves objects of one of the four pachira trees, as a fresh linked copy."""
+    if not _trees:
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=PACHIRA)
+        rgba = os.path.join(os.path.dirname(PACHIRA), "textures", "leaves_rgba_1k.png")
+        for ob in set(bpy.data.objects) - before:
+            for c in list(ob.users_collection):
+                c.objects.unlink(ob)
+            ob.parent = None
+            _trees.setdefault(ob.name.rsplit("_", 1)[-1][0], []).append(ob)
+        # Leaf cut-outs: the leaves' colour map with the alpha map packed in (prepared next to the model).
+        lm = bpy.data.materials.get("pachira_aquatica_01_leaves")
+        if lm and os.path.exists(rgba):
+            nt = lm.node_tree
+            p = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+            t = next(l.from_node for l in nt.links if l.to_socket == p.inputs["Base Color"])
+            t.image = bpy.data.images.load(rgba, check_existing=True)
+            nt.links.new(t.outputs["Alpha"], p.inputs["Alpha"])
+            lm.blend_method = "CLIP"
+    out = []
+    for src in _trees[letter]:
+        ob = src.copy()  # shares the mesh: the glTF stores each tree once
+        out.append(ob)
+    return out
+
+
+def plant(px, pz, h=1.9, r=0.27, letter="d", turn=0.0):
+    """Stone pot with soil (baked with the furniture) and a real pachira tree standing in it."""
     cylinder("pot", r, r * 0.78, 0.55, pot_m, px, 0.275, pz, 32, F)
     cylinder("soil", r - 0.02, r - 0.02, 0.02, oak_dark, px, 0.54, pz, 24, F)
-    cylinder("stem", 0.018, 0.028, h - 0.75, oak_dark, px, 0.55 + (h - 0.75) / 2, pz, 8, F)
-    cy = h - 0.45  # crown centre
-    for i in range(n):
-        u, v = random.random(), random.random()
-        a = u * math.tau
-        el = math.acos(2 * v - 1)
-        rad = 0.42 * (0.55 + 0.45 * random.random())
-        lx = px + math.cos(a) * math.sin(el) * rad
-        lz = pz + math.sin(a) * math.sin(el) * rad
-        ly = cy + math.cos(el) * rad * 0.75
-        sphere("leaf", 0.07 + random.random() * 0.05, leaf if i % 3 else leaf2, lx, ly, lz, 1, F, scale=(1.0, 0.55, 0.8))
+    parts = _tree(letter)
+    for ob in parts:
+        coll["plants"].objects.link(ob)
+    bpy.context.view_layer.update()
+    pts = [ob.matrix_world @ Vector(c) for ob in parts for c in ob.bound_box]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    bark = [ob for ob in parts if "bark" in ob.name][0]
+    bpts = [bark.matrix_world @ Vector(c) for c in bark.bound_box]
+    base = Vector((sum(p.x for p in bpts) / 8, sum(p.y for p in bpts) / 8, lo.z))
+    s = (h - 0.54) / (hi.z - lo.z)
+    for ob in parts:
+        ob.matrix_world = (Matrix.Translation(V(px, 0.53, pz)) @ Matrix.Rotation(turn, 4, "Z")
+                           @ Matrix.Scale(s, 4) @ Matrix.Translation(-base) @ ob.matrix_world)
+        ob.name = f"plant_{ob.name}"
+    print("PLANT", letter, "height %.2f" % h, "scale %.3f" % s, flush=True)
 
 
-plant(7.6, -4.3)
-plant(-3.7, -4.6, 1.7, 60, 0.22)
-plant(3.7, -4.6, 1.7, 60, 0.22)
+plant(7.6, -4.3, 2.1, letter="d")
+plant(-3.7, -4.6, 1.85, 0.22, letter="c", turn=0.6)
+plant(3.7, -4.6, 1.85, 0.22, letter="c", turn=2.6)
 # Low oak sideboard with two ceramic vases on the wall between the middle windows.
 box("sideboard", 1.5, 0.5, 0.42, oak, 0, 0.29, WZ + 0.38, F, bevel=0.01)
 box("sideboard_plinth", 1.4, 0.04, 0.36, oak_dark, 0, 0.02, WZ + 0.38, F)
@@ -200,17 +235,54 @@ cylinder("side_table", 0.25, 0.25, 0.03, oak, -6.25, 0.5, 2.6, 32, F)
 cylinder("side_leg", 0.03, 0.03, 0.5, metal, -6.25, 0.25, 2.6, 12, F)
 
 # ---------------- outside ----------------
-O = coll["outside"]
-sky_m = mat("sky", "#dfeaf3", 1.0, emit="#e4eef6", emit_strength=1.0)
-city = mat("city", "#d5dbe0", 1.0)
-city2 = mat("city2", "#c9d0d6", 1.0)
-hills = mat("hills", "#b9c4bd", 1.0)
-sk = box("sky", 90, 34, 0.2, sky_m, 0, 10, -48, O)
-box("hills", 90, 9, 0.2, hills, 0, -1, -46, O)
-for i in range(32):
-    h = 4 + ((i * 37) % 13)
-    box("city", 3 + (i % 3) * 1.4, h, 3, city if i % 2 else city2, -48 + i * 3.1, h / 2 - 4, -32 - (i % 5) * 3, O)
-box("street", 120, 0.1, 30, paving, 0, -4.05, -25, O)
+# A real street view in the windows: Poly Haven's urban_courtyard_02 (CC0; apartment blocks and trees),
+# a slice of its equirectangular photo laid on a cylinder around the room so it reads with the right
+# perspective from the visitor's eye. Not baked: exported with its picture and shown as is.
+import bmesh as _bm
+# The photo's eye sits 2 m below the floor (the showroom reads as a raised ground floor): through the
+# windows the visitor sees the apartment blocks and trees, not the courtyard fence right outside.
+EYE = (0.0, -2.0, 1.0)
+R_VIEW = 30.0
+U0, U1, UC = 0.14, 0.58, 0.34  # slice of the panorama (u), and the u straight out of the back windows
+TOP, BOT = 40.0, -25.0  # elevations of the slice's top and bottom rows (degrees)
+city_img = bpy.data.images.load(os.environ.get("ROOM_VIEW", os.path.join(FIX3, "city_view.webp")), check_existing=True)
+view_m = bpy.data.materials.new("city_view")
+view_m.use_nodes = True
+_nt = view_m.node_tree
+_p = _nt.nodes["Principled BSDF"]
+_t = _nt.nodes.new("ShaderNodeTexImage")
+_t.image = city_img
+_t.extension = "EXTEND"
+_nt.links.new(_t.outputs["Color"], _p.inputs["Base Color"])
+_nt.links.new(_t.outputs["Color"], _p.inputs["Emission Color"])
+_p.inputs["Emission Strength"].default_value = float(os.environ.get("ROOM_VIEW_GLOW", "1.3"))
+_p.inputs["Roughness"].default_value = 1.0
+bm = _bm.new()
+uvl = bm.loops.layers.uv.new("UVMap")
+NA, NE = 48, 14
+grid = []
+for j in range(NE + 1):
+    el = math.radians(BOT + (TOP - BOT) * j / NE)
+    row = []
+    for i in range(NA + 1):
+        u = U0 + (U1 - U0) * i / NA
+        az = (u - UC) * math.tau  # right of the back windows = larger u
+        p = V(EYE[0] + math.sin(az) * R_VIEW, EYE[1] + math.tan(el) * R_VIEW, EYE[2] - math.cos(az) * R_VIEW)
+        row.append((bm.verts.new(p), ((u - U0) / (U1 - U0), j / NE)))
+    grid.append(row)
+for j in range(NE):
+    for i in range(NA):
+        q = [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]]
+        f = bm.faces.new([v for v, _ in q])
+        for loop, (_, uv) in zip(f.loops, q):
+            loop[uvl].uv = uv
+bm.normal_update()
+me = bpy.data.meshes.new("room_outside")
+bm.to_mesh(me)
+bm.free()
+view = bpy.data.objects.new("room_outside", me)
+view.data.materials.append(view_m)
+coll["live"].objects.link(view)
 
 # Doors stay live (they slide open in the intro): exported plain, glass is set in the browser.
 door_m = mat("door_glass", "#cfe0e8", 0.05)
@@ -242,6 +314,10 @@ for c in WINS:
     a.data.color = (0.9, 0.95, 1.0)
     a.location = V(c, (SILL + HEAD) / 2, WZ + 0.05)
     a.rotation_euler = Vector((0, -1, 0)).to_track_quat("-Z", "Z").to_euler()
+    # Light only: the camera (also through the glass) sees the street photo behind, not the lamp.
+    a.visible_camera = False
+    a.visible_transmission = False
+    a.visible_glossy = False
     link(a)
 # Step 1b: Nishita sky lined up with the sun (no disc: the sun lamp gives the crisp window patches).
 sky = world.node_tree.nodes.new("ShaderNodeTexSky")
@@ -377,7 +453,9 @@ def cull(ob, name):
 if "bake" in A:
     big = int(os.environ.get("ROOM_BAKE_BIG", "4096"))  # 2048 bakes ~4x faster on the 4-CPU server
     furn = int(os.environ.get("ROOM_BAKE_FURN", "2048"))  # lower it when the box is short of RAM
-    groups = [("floor", big, 64), ("shell", big, 40), ("furniture", furn, 64), ("outside", 512, 12)]
+    groups = [("floor", big, 64), ("shell", big, 40), ("furniture", furn, 64)]
+    # The walls bake a little darker than the rest so the plaster keeps its marks instead of reading white.
+    expo = {"shell": float(os.environ.get("ROOM_SHELL_EXPO", "-0.45"))}
     only = [g for g in groups if g[0] in A] or groups
     obs, paths = {}, {}
     for name, size, samples in only:
@@ -396,10 +474,10 @@ if "bake" in A:
             continue
         img = bake(obs[name], size, samples=samples, name=f"room_{name}")
         img = denoise(img)
-        save_display(img, paths[name], exposure=-0.2)
+        save_display(img, paths[name], exposure=expo.get(name, -0.2))
         print("BAKED", name, flush=True)
     for name, _, _ in only:
         unlit_with(obs[name], paths[name], f"baked_{name}")
-    keep = list(obs.values()) + list(coll["live"].objects)
+    keep = list(obs.values()) + list(coll["live"].objects) + list(coll["plants"].objects)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRATCH, "room_baked.blend"))
     export_glb(keep, os.path.join(OUT, "room.glb"))
