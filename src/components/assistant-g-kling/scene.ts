@@ -24,9 +24,13 @@ const STILL_Z = -9999;
 
 /** The camera glide from the room into each model (Kling, option A); its last frame is the 3D project view. Missing ones dissolve. */
 const GLIDES: Partial<Record<ProjectId, string>> = { varketili: "glide-varketili", "green-yard": "glide-green-yard", vasilisko: "glide-vasilisko" };
-/** Glides play this much faster than filmed; the live 3D view takes over at this second of the take. */
+/** Glides play this much faster than filmed. Each take ends on the 3D project view framed on the whole
+ * screen (no phone, no sheet), so the live view takes over at its last frame framed the same way and only
+ * then eases into the part of the screen the phone leaves free. */
 const GLIDE_RATE = 1.25;
-const GLIDE_HANDOVER = 4.1;
+const GLIDE_LEN = 5.1;
+const NO_INSETS = { right: 0, bottom: 0, top: 0 };
+type Insets = { right: number; bottom: number; top: number };
 
 /** G's model colours (scene.ts buildModels) and the Kling surface each one becomes. */
 const BUILDING = "f5f2ec";
@@ -47,6 +51,11 @@ export class ShowroomScene extends DrawnScene {
   private at: ProjectId | null = null;
   private talkingClip = false;
   private canvasFade: number | null = null;
+  /** The insets the page asked for; while a glide plays the 3D view is framed without them (insetHold), then eases in. */
+  private realInsets: Insets = { ...NO_INSETS };
+  private insetHold = false;
+  private insetEase: { from: Insets; t: number } | null = null;
+  private lastSun = 0;
 
   constructor(canvas: HTMLCanvasElement, ev: SceneEvents, opts: { reduced: boolean; mobile: boolean }) {
     super(canvas, ev, opts);
@@ -143,8 +152,43 @@ export class ShowroomScene extends DrawnScene {
   }
 
   protected applySun(dt: number) {
-    super.applySun(dt);
+    // The night comes with the clock, not with the frame count: on a slow device or a big screen
+    // frames are few, and the drawn scene's per-frame step would hold the night back.
+    const now = performance.now();
+    const real = this.lastSun ? Math.min(0.25, (now - this.lastSun) / 1000) : dt;
+    this.lastSun = now;
+    super.applySun(real);
     setNight(this.nightK);
+    // The blurred room behind the model darkens with the evening too.
+    this.scene.backgroundIntensity = 1 - this.nightK * 0.62;
+    this.stepInsets(real);
+  }
+
+  /* ---------------- insets: whole screen during a glide, then the free part ---------------- */
+
+  /** Frames the 3D view for these insets without resizing the canvas (base setInsets minus the resize). */
+  private frameInsets(i: Insets) {
+    this.insets = i;
+    const { w, h } = this.size;
+    this.camera.setViewOffset(w, h, i.right / 2, (i.bottom - i.top) / 2, w, h);
+    this.camera.updateProjectionMatrix();
+    if (this.atDoor) return;
+    if (!this.glide && !this.intro) this.view = this.viewFor();
+    else if (this.glide) this.glide.to = this.viewFor();
+  }
+
+  private stepInsets(dt: number) {
+    const e = this.insetEase;
+    if (!e) return;
+    e.t = Math.min(1, e.t + dt / 1.1);
+    const k = e.t * e.t * (3 - 2 * e.t);
+    const to = this.realInsets;
+    const lerp = (a: number, b: number) => a + (b - a) * k;
+    this.frameInsets({ right: lerp(e.from.right, to.right), bottom: lerp(e.from.bottom, to.bottom), top: lerp(e.from.top, to.top) });
+    if (e.t >= 1) {
+      this.insetEase = null;
+      super.setInsets(to);
+    }
   }
 
   /* ---------------- inside a floor: Kling floors and furniture ---------------- */
@@ -268,39 +312,58 @@ export class ShowroomScene extends DrawnScene {
       if (n !== this.seq || shown) return;
       shown = true;
       this.roomMode = false;
-      this.fadeCanvas(true, false);
+      this.fadeCanvas(true, false, 0.6);
       window.setTimeout(() => {
         if (n !== this.seq) return;
         this.room.stop();
         this.room.show(false);
-      }, 500);
+        if (this.insetHold) {
+          // Now the view eases from the whole screen into the part the phone leaves free.
+          this.insetHold = false;
+          this.insetEase = { from: { ...this.insets }, t: 0 };
+        }
+      }, 650);
     };
     if (!glide || this.reduced) {
       reveal();
       return;
     }
+    // While the take plays, the 3D view is framed on the whole screen like the take's last frame.
+    this.insetHold = true;
+    this.insetEase = null;
+    this.frameInsets(NO_INSETS);
     // The glide starts on Mariam at her place: from beside another model she is first there again.
     this.room.setPose(null);
-    this.room.setLayout("frame");
+    this.room.setLayout("glide");
     window.setTimeout(() => {
       if (n !== this.seq) return;
-      // A little faster than filmed; the live view takes over during its last second, where the take
-      // turns from the painted model into the 3D one.
-      this.room.play(glide, { dir: "assistant-g-kling", end: null, rate: GLIDE_RATE, onEnd: reveal });
-      window.setTimeout(reveal, (GLIDE_HANDOVER / GLIDE_RATE) * 1000);
+      // A little faster than filmed; its last frame is the 3D view, which fades in over it.
+      this.room.play(glide, { dir: "assistant-g-kling", end: null, rate: GLIDE_RATE, hold: true, onEnd: reveal });
+      window.setTimeout(reveal, (GLIDE_LEN / GLIDE_RATE + 1.5) * 1000);
     }, 650);
   }
 
-  private fadeCanvas(on: boolean, instant: boolean) {
+  private fadeCanvas(on: boolean, instant: boolean, secs = 0.45) {
     const c = this.canvas;
     if (this.canvasFade) window.clearTimeout(this.canvasFade);
-    c.style.transition = instant ? "none" : "opacity 0.45s ease";
+    c.style.transition = instant ? "none" : `opacity ${secs}s ease`;
     c.style.opacity = on ? "1" : "0";
   }
 
+  /** Any held or easing insets give way to the page's at once (back in the room, a new visit). */
+  private dropInsetHold() {
+    if (!this.insetHold && !this.insetEase) return;
+    this.insetHold = false;
+    this.insetEase = null;
+    super.setInsets(this.realInsets);
+  }
+
   setInsets(i: { right: number; bottom: number; top: number }) {
-    super.setInsets(i);
+    this.realInsets = { ...i };
     this.room?.setInsets(i.right, i.bottom);
+    // During a glide (and while the view eases after it) the page's insets wait; the ease ends on them.
+    if (this.insetHold || this.insetEase) return;
+    super.setInsets(i);
   }
 
   protected applyPlace(instant: boolean) {
@@ -314,6 +377,9 @@ export class ShowroomScene extends DrawnScene {
     super.setPlace(p, instant || (wasRoom && p.level !== "room"));
     if (p.level === "room") {
       this.seq++;
+      this.dropInsetHold();
+      // Back before a glide has handed over: the take (or its held last frame) goes.
+      if (!wasRoom) this.room.stop();
       this.enterRoom(instant);
     } else if (wasRoom && p.project) this.enterZoom(p.project);
   }
@@ -323,6 +389,7 @@ export class ShowroomScene extends DrawnScene {
   setDoor() {
     super.setDoor();
     this.seq++;
+    this.dropInsetHold();
     this.at = null;
     this.roomMode = true;
     this.room.show(true);
@@ -411,7 +478,9 @@ export class ShowroomScene extends DrawnScene {
   /* ---------------- pointing in the room ---------------- */
 
   targets(): Target[] {
-    if (!this.roomMode) return super.targets();
+    // Inside a project (also while its glide still plays) the project's own targets: the page reads them
+    // right after the place changes, so blocks are reachable by keyboard once the 3D view is in.
+    if (!this.roomMode || this.place.level !== "room") return super.targets();
     return (Object.keys(MODEL_RECTS) as ProjectId[]).map((id) => {
       const r = MODEL_RECTS[id];
       return { key: `m-${id}`, kind: "model" as const, id, pos: new THREE.Vector3((r.x0 + r.x1) / 2, r.y0 + 0.02, STILL_Z) };
@@ -420,11 +489,13 @@ export class ShowroomScene extends DrawnScene {
 
   protected pick(x: number, y: number): Target | null {
     if (!this.roomMode) return super.pick(x, y);
+    if (this.place.level !== "room") return null; // a glide is playing
     const sx = ((x + 1) / 2) * this.size.w;
     const sy = ((1 - y) / 2) * this.size.h;
     const [fx, fy] = this.room.toStill(sx, sy);
     for (const t of this.targets()) {
       const r = MODEL_RECTS[t.id as ProjectId];
+      if (!r) continue;
       if (fx >= r.x0 && fx <= r.x1 && fy >= r.y0 && fy <= r.y1) return t;
     }
     return null;
