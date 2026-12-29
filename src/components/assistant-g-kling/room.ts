@@ -42,6 +42,8 @@ const SPAN = { x0: 0.17, x1: 0.815 };
 
 /** Mariam at her place: the first frame of her talk take (her takes at her place start and end on it). */
 const REST = "/assistant-g-kling/rest.jpg";
+/** The strip of room-wide-day.jpg (px of 3104 x 1312) under her frame where her legs go on: public/assistant-g-kling/foot.jpg. */
+const FOOT = { x: 900, y: 1222, w: 420, h: 90 };
 const DOOR = "/assistant-g-kling/door.jpg";
 
 /** "frame": the 16:9 takes cover the screen (the door, the walk-in). */
@@ -59,6 +61,7 @@ export class KlingRoom {
   /** Mariam (her stills and takes) inside the frame, over the empty room. */
   private fig!: HTMLDivElement;
   private figAlpha = 1;
+  private foot: HTMLImageElement;
   /** The door picture fading in over the room at the end of a visit. */
   private doorCover: HTMLDivElement | null = null;
   private poses = new Map<string, HTMLImageElement>();
@@ -97,7 +100,9 @@ export class KlingRoom {
     const still = document.createElement("img");
     still.alt = "";
     still.decoding = "async";
-    still.src = asset("room-wide-day.jpg");
+    // Kling's own copy: below Mariam's frame her legs are painted out (floor from empty.jpg), so no stub of them
+    // stays at the bottom edge when she fades out of a zoom or stands beside a model (AIL-391 M-1).
+    still.src = asset("room-wide-day.jpg", "assistant-g-kling");
     // Its top and side edges melt into the out-of-focus room behind; the bottom edge is the screen's (or the chat sheet's).
     const edge = "linear-gradient(to right, transparent, #000 3%, #000 97%, transparent), linear-gradient(to bottom, transparent, #000 7%)";
     still.style.cssText = `position:absolute;inset:0;width:100%;height:100%;display:block;mask-image:${edge};-webkit-mask-image:${edge};mask-composite:intersect;-webkit-mask-composite:source-in`;
@@ -128,7 +133,13 @@ export class KlingRoom {
     fig.style.cssText = "position:absolute;inset:0";
     fig.append(...this.clips);
     frame.append(empty, fig);
-    box.append(still, frame);
+    // Her legs below the frame (the original still's strip), shown only while she is at her place.
+    const foot = (this.foot = document.createElement("img"));
+    foot.alt = "";
+    foot.src = asset("foot.jpg", "assistant-g-kling");
+    foot.style.cssText = `position:absolute;left:${(FOOT.x / 3104) * 100}%;top:${(FOOT.y / 1312) * 100}%;width:${(FOOT.w / 3104) * 100}%;height:${(FOOT.h / 1312) * 100}%;display:block`;
+    foot.decode?.().catch(() => {});
+    box.append(still, foot, frame);
     el.append(back, box);
     host.insertBefore(el, before);
     // Her stills are decoded up front, so showing one never shows the wide still under it for a frame.
@@ -329,6 +340,7 @@ export class KlingRoom {
     img.style.opacity = "1";
     if (this.poseOn) this.poseOn.style.opacity = "0";
     this.poseOn = img;
+    this.syncFoot();
   }
 
   /** How much of Mariam shows (1 = all, 0 = the empty room): she fades out of a zoom into a model and back in. */
@@ -337,6 +349,14 @@ export class KlingRoom {
     if (v === this.figAlpha) return;
     this.figAlpha = v;
     this.fig.style.opacity = v >= 1 ? "" : String(v);
+    this.syncFoot();
+  }
+
+  /** Her legs below the frame follow her: there while she is at her place, faded with her, gone elsewhere. */
+  private syncFoot() {
+    if (!this.foot) return;
+    const at = this.poseOn === this.poseImg(REST);
+    this.foot.style.opacity = at ? String(this.figAlpha) : "0";
   }
 
   /** The door: its picture fills the frame. `fade`: from the room, the door picture fades in over it first. */
