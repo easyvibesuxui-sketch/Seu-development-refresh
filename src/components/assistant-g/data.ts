@@ -364,7 +364,7 @@ export const blockStatus = (b: Block, lang: Lang) =>
 /** What Mariam says when a block opens (floors, status, handover, free flats). */
 export const blockLine = (b: Block, free: number, lang: Lang) =>
   lang === "ka"
-    ? `ბლოკი ${b.n}: ${b.floors} სართული, ${blockStatus(b, lang)}${b.status === "delivered" ? "" : `, ჩაბარება: ${handoverText(b, lang)}`}. თავისუფალია ${free} ბინა. მიიტანეთ სართულზე და გეტყვით, რა არის თავისუფალი.`
-    : `Block ${b.n}: ${b.floors} floors, ${blockStatus(b, lang)}${b.status === "delivered" ? "" : `, handover ${handoverMid(b, lang)}`}. ${free} apartments are free. Point at a floor and I'll tell you what is free on it.`;
+    ? `ბლოკი ${b.n}: ${b.floors} სართული, ${blockStatus(b, lang)}${b.status === "delivered" ? "" : `, ჩაბარება: ${handoverText(b, lang)}`}. თავისუფალია ${free} ბინა. შეეხეთ სართულს ან მიიტანეთ მასზე კურსორი — გეტყვით, რა არის თავისუფალი.`
+    : `Block ${b.n}: ${b.floors} floors, ${blockStatus(b, lang)}${b.status === "delivered" ? "" : `, handover ${handoverMid(b, lang)}`}. ${free} apartments are free. Tap a floor, or point at it, to see what is free.`;
 
 export const CONDITION = L("black frame or white frame, with 3.0 m ceilings", "შავი ან თეთრი კარკასი, 3.0 მ ჭერით");

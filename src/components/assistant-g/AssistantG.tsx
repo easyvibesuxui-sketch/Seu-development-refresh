@@ -1,4 +1,9 @@
 "use client";
+/* eslint-disable react-hooks/refs, react-hooks/immutability --
+   State is mirrored into refs so the 3D scene's callbacks and timers read the current place, language and
+   name; those refs are read in events, not to render. The project does not use the React Compiler. Until
+   the top bar's end button stopped calling the hoisted endVisit, the compiler check bailed out on this file
+   and so did not report these. */
 
 /*
  * SEU assistant G: Mariam's showroom drawn in code. The door, the walk-in and greeting, the room
@@ -18,7 +23,8 @@ import { VoiceQueue, voiceFiles } from "@/components/assistant-g-blender/voice";
 import RECORDED_ANSWERS from "@/data/voice-answers.json";
 import { langOf } from "@/lib/i18n";
 import { BLOCKS, OFFICE, PROJECTS, SITE, STATUS, VIEW, viewEn, blockById, bedroomsText, blockLine, blockStatus, freeIn, projectById, unitById, unitsOn, type Lang, type Line, type ProjectId, L } from "./data";
-import { CHIPS, TEXT, bedChips, dayKey, fromDayKey, placeOf, reply as engineReply, replyWholeWords, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
+import { CHIPS, TEXT, bedChips, dayKey, fromDayKey, placeOf, reply as engineReply, visitDays, type Act, type Chip, type Ctx, type Place, type Reply, type Wish } from "./engine";
+import { capName, introName, isNameAtStep } from "./names";
 import { daylight, hhmm, nowMinutes, seasonDate, sunAt, sunSentence, type Season } from "./sun";
 import Phone, { DAY_FMT, type Msg, type SheetMode } from "./Phone";
 import { PlanSvg, PrintSheet } from "./Plan";
@@ -37,11 +43,10 @@ const tr = (l: Line, lang: Lang) => l[lang];
 const UI = {
   site: L("Back to the site", "საიტზე დაბრუნება"),
   come: L("Come in", "შემობრძანდით"),
-  skip: L("Skip", "გამოტოვება"),
+  skip: L("Skip intro", "ინტროს გამოტოვება"),
   voiceOn: L("Mariam's voice: on", "მარიამის ხმა: ჩართულია"),
   voiceOff: L("Mariam's voice: off", "მარიამის ხმა: გამორთულია"),
   room: L("Room", "შოურუმი"),
-  toRoom: L("Back to the room", "შოურუმში დაბრუნება"),
   end: L("End the visit", "ვიზიტის დასრულება"),
   where: L("Where you are", "სად ხართ"),
   sunTitle: L("Sun and shadows", "მზე და ჩრდილები"),
@@ -49,7 +54,8 @@ const UI = {
   play: L("Play the day", "დღის გაშვება"),
   pause: L("Pause", "პაუზა"),
   winter: L("Winter", "ზამთარი"),
-  equinox: L("Spring/Autumn", "გაზაფხ./შემოდგ."),
+  equinox: L("Spring/Autumn", "გაზაფხული"),
+  equinoxFull: L("Spring and autumn (the same sun path)", "გაზაფხული და შემოდგომა (მზის ერთი და იგივე გზა)"),
   summer: L("Summer", "ზაფხული"),
   today: L("Today", "დღეს"),
   notify: L("Mariam, SEU Development", "მარიამი, SEU Development"),
@@ -57,48 +63,26 @@ const UI = {
   sceneLabel: L("The showroom with the project models", "შოურუმი პროექტების მაკეტებით"),
   night: L("Evening", "საღამო"),
   dawn: L("Before sunrise", "გათენებამდე"),
+  sunOpen: L("Show the sun and shadows control", "მზისა და ჩრდილების მართვის გაშლა"),
+  sunClose: L("Hide the sun and shadows control", "მზისა და ჩრდილების მართვის დაკეცვა"),
 };
 
-/** Georgian has no capital letters: only Latin and Cyrillic names get one. */
-const capName = (n: string) => (/^[a-zа-яё]/i.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) : n);
-const NOT_NAMES = new Set(["looking", "interested", "here", "fine", "good", "ok", "okay", "back", "just", "not", "sure", "ready", "new", "buying", "searching", "კარგად", "ცუდად", "აქ", "მზად", "დაინტერესებული"]);
-
-/** "My name is Nika", "I'm Nika", "მე ნიკა ვარ", "ნიკა მქვია": the name, if the message introduces the visitor. */
-/** Whole words that make a short reply at the name step a request, not a name. */
-const NOT_A_NAME = new Set(
-  (
-    "how what where when why who which can could do does is are tell show want need looking i i'm im yes no ok okay thanks thank bye hello hi hey " +
-    "price prices cost parking garage car visit book booking project projects apartment apartments flat flats home mortgage contact phone email address " +
-    "location card condition metro school amenities gym sun sunny family studio block floor help call model models sea view " +
-    "bedroom bedrooms room rooms green yard vasilisko varketili skip start over cheap cheaper big bigger small large high higher low south north " +
-    "რა რამდენი სად როდის როგორ რატომ ვინ რომელი შეიძლება მინდა მაჩვენე მითხარი გაქვთ კი არა დიახ მადლობა ნახვამდის გამარჯობა სალამი " +
-    "ფასი ფასები ღირს ღირებულება განვადება ფასდაკლება ლარი ლარში დოლარი პარკინგი ავტოსადგომი ვიზიტი პროექტი პროექტები ბინა ბინები იპოთეკა " +
-    "კონტაქტი ტელეფონი ნომერი მისამართი ლოკაცია მეტრო სკოლა ეზო ოჯახი ოჯახისთვის სტუდიო მზე მზიანი ბლოკი სართული მაკეტი მაკეტები ბარათი " +
-    "საძინებელი საძინებლიანი ოთახი ოთახიანი ვასილისკო ვარკეთილი გრინ იარდი გამოტოვება იაფი დიდი პატარა მაღალი " +
-    // Words she has no answer for, but that are never a name ("Balcony", "Pets", "Later").
-    "pet pets dog dogs cat cats balcony balconies terrace pool kindergarten garden brochure catalog catalogue penthouse duplex completion " +
-    "map office later now not english georgian russian plan plans layout rent installment installments instalment instalments " +
-    "აივანი აივნით ტერასა ბაღი ცხოველი ცხოველები ძაღლი კატა აუზი მოგვიანებით ახლა პენტჰაუსი დუპლექსი ბროშურა კატალოგი რუკა ოფისი " +
-    "ქართული ინგლისური რუსული გეგმა ნახაზი ქირა"
-  ).split(" "),
+/** The answer that keeps the visit going when she asks whether to end it. */
+const KEEP = L("Keep looking", "დათვალიერების გაგრძელება");
+/** Her question after the name, with the hint that the models themselves can be tapped. */
+const LOOKING = L("What are you looking for today? You can also tap a model to look closer.", "რას ეძებთ დღეს? შეგიძლიათ მაკეტსაც შეეხოთ და ახლოდან ნახოთ.");
+/** G's own Varketili line (the shared one asks to "point at a floor", which a phone cannot do). */
+const VARKETILI = L(
+  "SEU Varketili sits close to the Tbilisi Sea. Tap a block, then a floor, to see what is free on it; or tell me what you are looking for.",
+  "SEU ვარკეთილი თბილისის ზღვასთან ახლოსაა. შეეხეთ კორპუსს, მერე სართულს და ნახავთ, რა არის თავისუფალი; ან მითხარით, რას ეძებთ.",
 );
 
-function introName(text: string): string | null {
-  const t = text.trim().replace(/[.!]+$/, "");
-  const m =
-    t.match(/^(?:(?:hi|hello|hey)[,!]?\s+)?(?:my name is|my name's|i am|i'm|this is)\s+([\p{L}][\p{L}'-]{1,20})$/iu) ??
-    t.match(/^(?:(?:გამარჯობა|სალამი)[,!]?\s+)?მე\s+([ა-ჰ]{2,20})\s+ვარ$/u) ??
-    t.match(/^(?:(?:გამარჯობა|სალამი)[,!]?\s+)?(?:მქვია|ჩემი სახელია)\s+([\p{L}]{2,20})$/u) ??
-    t.match(/^(?:(?:გამარჯობა|სალამი)[,!]?\s+)?([\p{L}]{2,20})\s+მქვია$/u);
-  const n = m?.[1];
-  return n && !NOT_NAMES.has(n.toLowerCase()) ? capName(n) : null;
-}
-
-/** "drawn": everything drawn in code (/assistant-g/); "blender": the same visit with Blender-made 3D assets (/assistant-g-blender/). */
-export type GVariant = "drawn" | "blender";
+/** "drawn": everything drawn in code (/assistant-g/); "blender": the same visit with Blender-made 3D assets (/assistant-g-blender/); "kling": the room, the walk-in and Mariam as Kling pictures and clips, the models with Kling surfaces (/assistant-g-kling/). */
+export type GVariant = "drawn" | "blender" | "kling";
 const PATHS: Record<GVariant, Record<Lang, string>> = {
   drawn: { ka: "/assistant-g/", en: "/en/assistant-g/" },
   blender: { ka: "/assistant-g-blender/", en: "/en/assistant-g-blender/" },
+  kling: { ka: "/assistant-g-kling/", en: "/en/assistant-g-kling/" },
 };
 const now = () => {
   const d = new Date();
@@ -158,6 +142,9 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   const [mobile, setMobile] = useState(false);
   const [notify, setNotify] = useState(false);
   const [vh, setVh] = useState(800);
+  /** The visit has ended: the door is back, and the chat with her summary stays readable beside it. */
+  const [ended, setEnded] = useState(false);
+  const [sunOpen, setSunOpen] = useState(false);
   const crumbsRef = useRef<HTMLElement>(null);
   const [crumbsCut, setCrumbsCut] = useState(false);
 
@@ -174,6 +161,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   const stageRef = useRef(stage);
   const nameRef = useRef(name);
   const shortRef = useRef(shortlist);
+  const mobileRef = useRef(mobile);
   const reduced = useRef(false);
   const activity = useRef(0);
   const idleDone = useRef(false);
@@ -186,6 +174,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   stageRef.current = stage;
   nameRef.current = name;
   shortRef.current = shortlist;
+  mobileRef.current = mobile;
 
   /* ---------------- set-up ---------------- */
 
@@ -218,7 +207,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   useEffect(() => {
     let alive = true;
     let sc: ShowroomScene | null = null;
-    (variant === "blender" ? import("@/components/assistant-g-blender/scene") : import("./scene")).then(({ ShowroomScene, webglAvailable }) => {
+    (variant === "blender" ? import("@/components/assistant-g-blender/scene") : variant === "kling" ? import("@/components/assistant-g-kling/scene") : import("./scene")).then(({ ShowroomScene, webglAvailable }) => {
       if (!alive || !canvasRef.current) return;
       if (!webglAvailable()) return setGl(false);
       try {
@@ -337,6 +326,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           const l = it.lang ?? langRef.current;
           push({ ...it, from: "mariam", lang: l });
           if (it.text && it.voice !== false) speak(it.say ?? it.text, l, gen);
+          // A form needs room on a phone: the chat comes up to full height.
+          if (it.form && mobileRef.current) setSheet("full");
         }
       });
     },
@@ -359,7 +350,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
     (p: Place) => {
       const l = langRef.current;
       if (p.level === "project" && p.project) {
-        if (p.project === "varketili") mariam([{ text: LINES.varketili[l] }, { projectCard: "varketili", chips: [CHIPS.find, CHIPS.when, CHIPS.condition] }]);
+        if (p.project === "varketili") mariam([{ text: VARKETILI[l] }, { projectCard: "varketili", chips: [CHIPS.find, CHIPS.when, CHIPS.condition] }]);
         else mariam([{ text: LINES.done[l] }, { projectCard: p.project, chips: [CHIPS.forSale, CHIPS.room] }]);
       } else if (p.level === "block" && p.block) {
         const b = blockById(p.block)!;
@@ -372,7 +363,18 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       } else if (p.level === "floor" && p.block && p.floor) {
         const list = unitsOn(p.block, p.floor);
         const free = list.filter((u) => u.status === "available");
-        if (free.length) mariam([{ text: LINES.floor[l] }, { cards: free.map((u) => u.id) }]);
+        if (free.length)
+          mariam([
+            { text: LINES.floor[l] },
+            {
+              text:
+                l === "ka"
+                  ? `სართული ${p.floor}: ${list.length}-დან ${free.length} თავისუფალია. გახსენით მწვანე იარლიყი მაკეტზე ან ბარათი აქ.`
+                  : `Floor ${p.floor}: ${free.length} of ${list.length} free. Open a green tag on the model, or a card here.`,
+              cards: free.map((u) => u.id),
+              voice: false,
+            },
+          ]);
         else mariam([{ text: freeLine(p.floor, 0, list.length)[l], chips: [CHIPS.find] }]);
       } else if (p.level === "unit" && p.unit) {
         mariam([{ unitCard: p.unit, chips: [CHIPS.sun, CHIPS.similar, CHIPS.visit] }]);
@@ -413,8 +415,9 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
     if (up) go(up.place, "back");
   }, [go]);
 
-  /** Blender variant: going back lives in the chat (a back chip and typed "back"), not in the top bar. */
-  const chatBack = variant === "blender";
+  /** Going back lives in the chat too (a chip that names the level above, and typed "back"); the Blender variant has it only there. */
+  const chatBack = true;
+  const blender = variant === "blender";
   const backByChat = useCallback(
     (l: Lang, mine: boolean) => {
       const up = parentOf(placeRef.current);
@@ -495,7 +498,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
         // A name is not a choice of language: she keeps the page's language.
         const pl = langRef.current;
         // Blender variant: the recorded line is said without the name (the chat still shows it).
-        mariam([{ text: pl === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, say: variant === "blender" ? (pl === "ka" ? "სასიამოვნოა." : "Nice to meet you.") : undefined, lang: pl }, { text: pl === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: pl, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        mariam([{ text: pl === "ka" ? `სასიამოვნოა, ${nm}.` : `Nice to meet you, ${nm}.`, say: variant === "blender" ? (pl === "ka" ? "სასიამოვნოა." : "Nice to meet you.") : undefined, lang: pl }, { text: LOOKING[pl], lang: pl, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
       };
       // "My name is Nika" works at any moment.
       const intro = introName(text);
@@ -507,15 +510,10 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
         // "Skip" typed instead of tapped.
         if (/^(?:skip|გამოტოვება)$/i.test(clean)) {
           c.awaitingName = false;
-          mariam([{ text: l === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+          mariam([{ text: LOOKING[l], lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
           return;
         }
-        const words = clean.toLowerCase().split(/[\s,]+/).filter(Boolean);
-        const looksLikeName = clean.length <= 30 && words.length <= 3 && !/[?0-9@]/.test(clean) && !/(apartment|find|show|book|ბინ|მიპოვ|მაჩვენ|ვიზიტ)/i.test(clean);
-        // A name is taken only when, read word by word, the message asks for nothing: "Goodbye", "Discount",
-        // "კომპანია" are answered, while "Shelly", "Ricardo", "Homer", "ლარისა" (a keyword hidden inside a name) are names.
-        const asksNothing = !words.some((w) => NOT_A_NAME.has(w)) && replyWholeWords(text, engineCtx(l)).text === TEXT.unknown;
-        if (looksLikeName && r.text !== TEXT.hello && asksNothing) return takeName(capName(clean));
+        if (isNameAtStep(text, engineCtx(l))) return takeName(capName(clean));
       }
       if (c.awaitingName && (r.text === TEXT.unknown || r.text === TEXT.hello)) {
         // "Hello": she greets back and asks again.
@@ -546,10 +544,14 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       push({ from: "me", text: c.label[l], lang: l });
       if (ctx.current.awaitingName && c.label.en === "Skip") {
         ctx.current.awaitingName = false;
-        mariam([{ text: l === "ka" ? "რას ეძებთ დღეს?" : "What are you looking for today?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        mariam([{ text: LOOKING[l], lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
         return;
       }
       ctx.current.awaitingName = false;
+      if (c.label.en === KEEP.en) {
+        mariam([{ text: l === "ka" ? "კარგი, გავაგრძელოთ. რას ვნახავთ?" : "Of course, let's carry on. What shall we look at?", lang: l, chips: [CHIPS.find, CHIPS.projects, CHIPS.visit] }]);
+        return;
+      }
       if (c.label.en === "Start over") {
         try {
           localStorage.removeItem(STORE);
@@ -651,13 +653,14 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   /* ---------------- insets: the phone never covers the model ---------------- */
 
   const phoneW = mobile ? 0 : Math.min(340, Math.max(300, Math.round(vh * 0.5)));
-  const sheetPx = sheet === "peek" ? 96 : Math.round(vh * (sheet === "half" ? 0.48 : 0.86));
+  // Full sheet stops under the top bar and the breadcrumb row, so its handle stays reachable on short screens.
+  const sheetPx = sheet === "peek" ? 96 : sheet === "half" ? Math.round(vh * 0.48) : Math.min(Math.round(vh * 0.86), vh - 112);
   useEffect(() => {
     const sc = sceneRef.current;
     if (!sc || !gl) return;
     const visiting = stage === "visit";
-    sc.setInsets({ right: visiting && open && !mobile ? phoneW + (chatBack ? 75 : 40) : 0, bottom: visiting && mobile ? (sheet === "full" ? Math.round(vh * 0.48) : sheetPx) : 0, top: 64 });
-  }, [gl, open, mobile, sheet, sheetPx, phoneW, stage, vh, chatBack]);
+    sc.setInsets({ right: visiting && open && !mobile ? phoneW + (blender ? 75 : 40) : 0, bottom: visiting && mobile ? (sheet === "full" ? Math.round(vh * 0.48) : sheetPx) : 0, top: 64 });
+  }, [gl, open, mobile, sheet, sheetPx, phoneW, stage, vh, blender]);
 
   /* ---------------- the sun ---------------- */
 
@@ -761,7 +764,14 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       a.addEventListener("ended", () => sceneRef.current && (sceneRef.current.mariam.talking = false));
       audioRef.current = a;
     }
-    setMessages([]);
+    // After a visit ended in this tab the chat carries on (her summary stays above); a new visit starts clean.
+    if (!ended) setMessages([]);
+    setEnded(false);
+    let mem: Memory = {};
+    try {
+      mem = JSON.parse(localStorage.getItem(STORE) ?? "{}");
+    } catch {}
+    const returning = ended || !!(mem.name || mem.shortlist?.length);
     setStage("intro");
     const sc = sceneRef.current;
     const after = () => {
@@ -775,7 +785,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       sceneRef.current?.gesture("wave");
       speak(LINES.greet[langRef.current], langRef.current);
     };
-    if (!sc || reduced.current) {
+    // Reduced motion, or a visitor who has been here before: straight in, no walk-in.
+    if (!sc || reduced.current || returning) {
       greetAloud();
       sc?.skipIntro();
       after();
@@ -807,8 +818,9 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       () =>
         new Promise<void>((r) =>
           window.setTimeout(() => {
-            setOpen(false);
             setStage("door");
+            setEnded(true);
+            if (mobileRef.current) setSheet("peek");
             setPlace({ level: "room" });
             placeRef.current = { level: "room" };
             setHover(null);
@@ -819,6 +831,21 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           }, reduced.current ? 1200 : 3800),
         ),
     );
+  };
+  /** "End the visit" in the top bar asks first, in the chat (a mis-click next to it must not end the visit). */
+  const askEnd = () => {
+    activity.current = Date.now();
+    const l = langRef.current;
+    ctx.current.awaitingName = false;
+    openPhone();
+    if (mobileRef.current) setSheet("half");
+    mariam([
+      {
+        text: l === "ka" ? "დავასრულოთ ვიზიტი? შენახული ბინები და ჯავშანი ამ ბრაუზერში დარჩება." : "End the visit? Your saved apartments and booking stay saved in this browser.",
+        lang: l,
+        chips: [{ label: UI.end, act: { type: "bye" } }, { label: KEEP }],
+      },
+    ]);
   };
   const endRef = useRef(endVisitImpl);
   endRef.current = endVisitImpl;
@@ -897,6 +924,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
     const p = placeRef.current;
     if (p.unit !== id) go(placeOf(u), "silent");
     setSeason("winter");
+    setSunOpen(true);
     const l = langRef.current;
     mariam([{ text: `${sunSentence(u, "winter", l)} ${sunSentence(u, "summer", l)}`, chips: [CHIPS.similar, CHIPS.visit] }]);
     if (mobile) setSheet("peek");
@@ -983,6 +1011,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
   const { rise, set } = useMemo(() => daylight(sunDay), [sunDay]);
   const visiting = stage === "visit";
   const flat = gl === false;
+  const compactSun = mobile || vh < 560;
 
   return (
     <main className={`${s.root} ${mobile ? s.mobile : ""} ${lang === "ka" ? s.ka : ""} ${flat ? s.flatRoot : ""}`} lang={lang} data-cursor="native" style={{ "--phone-w": `${phoneW}px`, "--sheet-h": `${sheetPx}px` } as CSSProperties}>
@@ -1032,18 +1061,19 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
 
       {/* Top bar. */}
       <header className={s.top} data-g-avoid="">
-        <Link className={s.topBtn} href={lang === "ka" ? "/" : "/en/"} aria-label={tr(UI.site, lang)}>
+        {/* On a phone, inside the visit, the top-left corner is not "leave": the logo takes you to the site. */}
+        <Link className={`${s.topBtn} ${visiting ? s.hideSm : ""}`} href={lang === "ka" ? "/" : "/en/"} aria-label={tr(UI.site, lang)}>
           <span aria-hidden>←</span>{" "}
           <span className={`${s.hideSm} ${s.hideMd}`} aria-hidden>
             {tr(UI.site, lang)}
           </span>
         </Link>
-        <span className={s.brand}>
+        <Link className={s.brand} href={lang === "ka" ? "/" : "/en/"} aria-label={`SEU Development · ${tr(UI.site, lang)}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className={s.logo} src={withBase("/brand/logo-wire-green.svg")} alt="" />
-          <span>SEU Development</span>
-        </span>
-        {visiting && !chatBack && (
+          <span aria-hidden>SEU Development</span>
+        </Link>
+        {visiting && !blender && (
           <nav ref={crumbsRef} className={`${s.crumbs} ${crumbsCut ? s.crumbsCut : ""}`} aria-label={tr(UI.where, lang)} onScroll={(e) => setCrumbsCut(e.currentTarget.scrollLeft > 2)}>
             <ol>
               {crumbs.map((c, i) => (
@@ -1061,18 +1091,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           </nav>
         )}
         <div className={s.topRight}>
-          {visiting && !chatBack && place.level !== "room" && (
-            <button type="button" className={s.topBtn} onClick={() => go({ level: "room" }, "crumb")} aria-label={tr(UI.toRoom, lang)}>
-              <span className={`${s.hideSm} ${s.hideMd}`} aria-hidden>
-                {tr(UI.toRoom, lang)}
-              </span>
-              <span className={`${s.showSm} ${s.showMd}`} aria-hidden>
-                ⌂
-              </span>
-            </button>
-          )}
           {visiting && (
-            <button type="button" className={s.topBtn} onClick={endVisit} aria-label={tr(UI.end, lang)}>
+            <button type="button" className={s.topBtn} onClick={askEnd} aria-label={tr(UI.end, lang)}>
               <span className={s.hideSm} aria-hidden>
                 {tr(UI.end, lang)}
               </span>
@@ -1122,7 +1142,14 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
       )}
 
       {/* Sun and shadows, on the model when zoomed in (not while the phone's chat covers the model). */}
-      {visiting && zoomed && gl && !(mobile && sheet === "full") && (
+      {/* On a phone or a short screen it rests as a small pill until it is opened, so the model keeps its room. */}
+      {visiting && zoomed && gl && !(mobile && sheet === "full") && compactSun && !sunOpen && (
+        <button type="button" className={s.sunPill} onClick={() => setSunOpen(true)} aria-expanded={false} aria-label={`${tr(UI.sunOpen, lang)} (${hhmm(minutes)})`} data-g-avoid="">
+          <span aria-hidden>☀ {hhmm(minutes)}</span>
+          <span aria-hidden>▸</span>
+        </button>
+      )}
+      {visiting && zoomed && gl && !(mobile && sheet === "full") && (!compactSun || sunOpen) && (
         <section className={s.sun} aria-label={tr(UI.sunTitle, lang)} data-g-avoid="">
           <div className={s.sunRow}>
             <strong>☀ {tr(UI.sunTitle, lang)}</strong>
@@ -1130,6 +1157,11 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
               {hhmm(minutes)}
               {night ? ` · ${tr(nightWord, lang)}` : ""}
             </output>
+            {compactSun && (
+              <button type="button" className={s.sunClose} onClick={() => setSunOpen(false)} aria-expanded aria-label={tr(UI.sunClose, lang)}>
+                <span aria-hidden>▾</span>
+              </button>
+            )}
           </div>
           <div className={s.sunRow}>
             <button type="button" className={s.playBtn} onClick={() => (playing ? setPlaying(false) : (minutes >= 22 * 60 - 1 && setMinutes(6 * 60), setPlaying(true)))} aria-label={tr(playing ? UI.pause : UI.play, lang)}>
@@ -1153,7 +1185,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           </div>
           <div className={variant === "blender" ? `${s.seasons} ${s.seasonsWrap}` : s.seasons} role="group" aria-label={lang === "ka" ? "სეზონი" : "Season"}>
             {(["winter", "equinox", "summer", "today"] as Season[]).map((v) => (
-              <button key={v} type="button" className={s.seasonBtn} aria-pressed={season === v} onClick={() => pickSeason(v)}>
+              <button key={v} type="button" className={s.seasonBtn} aria-pressed={season === v} onClick={() => pickSeason(v)} title={v === "equinox" ? tr(UI.equinoxFull, lang) : undefined}>
                 {tr(UI[v], lang)}
               </button>
             ))}
@@ -1161,7 +1193,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
         </section>
       )}
 
-      {(visiting || (flat && stage !== "door")) && (
+      {(visiting || ended || (flat && stage !== "door")) && (
         <Phone
           lang={lang}
           messages={messages}
@@ -1175,7 +1207,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
           flat={flat}
           back={chatBack && visiting && !typing ? parentOf(place)?.label[lang] : undefined}
           onBack={() => backByChat(langRef.current, true)}
-          frame={chatBack}
+          frame={blender}
+          readOnly={ended && !visiting}
           onSheet={setSheet}
           onOpen={(o) => (o ? openPhone() : setOpen(false))}
           onSend={send}

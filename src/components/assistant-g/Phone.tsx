@@ -45,11 +45,13 @@ type Props = {
   shortlist: string[];
   name: string;
   flat?: boolean;
-  /** Blender variant: the chip that steps one level back ("Back to Block 3"), pinned above the text field. */
+  /** The chip that steps one level back ("Back to Block 3"), pinned above the text field. */
   back?: string;
   onBack?: () => void;
   /** Blender variant: the desktop phone wears the Kling-made frame instead of the CSS bezel. */
   frame?: boolean;
+  /** After the visit, at the door: the chat stays readable (the summary, the map and calendar links) but takes no input. */
+  readOnly?: boolean;
   onSheet: (m: SheetMode) => void;
   onOpen: (open: boolean) => void;
   onSend: (text: string) => void;
@@ -69,7 +71,7 @@ const t = (l: Line, lang: Lang) => l[lang];
 const UI = {
   online: { en: "online", ka: "ონლაინ" },
   typing: { en: "Mariam is typing…", ka: "მარიამი წერს…" },
-  placeholder: { en: "Write to Mariam…", ka: "მისწერეთ მარიამს…" },
+  placeholder: { en: "Ask or search: 2 bedrooms, high floor…", ka: "მკითხეთ ან მოძებნეთ: 2 საძინებელი, მაღალი სართული…" },
   send: { en: "Send", ka: "გაგზავნა" },
   minimise: { en: "Minimise the chat", ka: "ჩატის ჩაკეცვა" },
   openChat: { en: "Open the chat with Mariam", ka: "მარიამთან ჩატის გახსნა" },
@@ -228,8 +230,8 @@ export default function Phone(p: Props) {
             )}
             {m.cards && <Cards ids={m.cards} lang={lang} onUnit={p.onUnit} />}
             {m.all && <ShowAll ids={m.all} lang={lang} onUnit={p.onUnit} />}
-            {m.form === "call" && <CallForm msg={m} lang={lang} name={p.name} onCall={p.onCall} />}
-            {m.form === "visit" && <VisitForm msg={m} lang={lang} name={p.name} onVisit={p.onVisit} />}
+            {m.form === "call" && <CallForm msg={m} lang={lang} name={p.name} onCall={p.onCall} latest={m === p.messages[p.messages.length - 1]} />}
+            {m.form === "visit" && <VisitForm msg={m} lang={lang} name={p.name} onVisit={p.onVisit} latest={m === p.messages[p.messages.length - 1]} />}
             {m.share && <Share url={m.share} lang={lang} />}
             {m.links && (
               <div className={s.links}>
@@ -272,6 +274,7 @@ export default function Phone(p: Props) {
         </div>
       )}
 
+      {!p.readOnly && (
       <form className={s.composer} onSubmit={submit}>
         <label htmlFor={inputId} className={s.sr}>
           {t(UI.placeholder, lang)}
@@ -289,6 +292,7 @@ export default function Phone(p: Props) {
           <span aria-hidden>➤</span>
         </button>
       </form>
+      )}
     </section>
   );
 }
@@ -442,17 +446,17 @@ function UnitCard(p: { id: string; lang: Lang; saved: boolean; onSun: (id: strin
         </ul>
       </details>
       <div className={s.ubtns}>
-        <button type="button" onClick={() => p.onSun(u.id)}>
-          ☀ {t(UI.sun, lang)}
+        <button type="button" className={s.ubtnMain} onClick={() => p.onForm("visit")}>
+          {t(UI.visit, lang)}
         </button>
-        <button type="button" onClick={() => p.onPdf(u.id)}>
-          {t(UI.pdf, lang)}
+        <button type="button" className={s.ubtnSun} onClick={() => p.onSun(u.id)}>
+          ☀ {t(UI.sun, lang)}
         </button>
         <button type="button" aria-pressed={p.saved} onClick={() => p.onSave(u.id)}>
           {p.saved ? `♥ ${t(UI.saved, lang)}` : `♡ ${t(UI.save, lang)}`}
         </button>
-        <button type="button" onClick={() => p.onForm("visit")}>
-          {t(UI.visit, lang)}
+        <button type="button" onClick={() => p.onPdf(u.id)}>
+          {t(UI.pdf, lang)}
         </button>
         <button type="button" onClick={() => p.onForm("call")}>
           {t(UI.call, lang)}
@@ -466,19 +470,41 @@ function UnitCard(p: { id: string; lang: Lang; saved: boolean; onSun: (id: strin
 
 const digits = (v: string) => v.replace(/\D/g, "").length;
 
-function CallForm({ msg, lang, name, onCall }: { msg: Msg; lang: Lang; name: string; onCall: Props["onCall"] }) {
+/** A form that has just appeared in the chat takes the focus on its first field (and scrolls it into view). */
+function useFirstField(done?: boolean) {
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (done) return;
+    const id = window.setTimeout(() => {
+      const first = ref.current?.querySelector<HTMLElement>("button, input");
+      first?.focus({ preventScroll: true });
+      ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 350);
+    return () => window.clearTimeout(id);
+  }, [done]);
+  return ref;
+}
+
+function CallForm({ msg, lang, name, onCall, latest }: { msg: Msg; lang: Lang; name: string; onCall: Props["onCall"]; latest: boolean }) {
   const [when, setWhen] = useState(0);
   const [err, setErr] = useState("");
   const id = useId();
+  const formRef = useFirstField(msg.done || !latest);
   if (msg.done) return <p className={s.formDone}>✓ {t(UI.sentForm, lang)}</p>;
   return (
     <form
+      ref={formRef}
       className={s.form}
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const phone = String(f.get("phone") ?? "");
-        if (digits(phone) < 9) return setErr(t(UI.phoneHelp, lang));
+        if (digits(phone) < 9) {
+          setErr(t(UI.phoneHelp, lang));
+          // The field to fix gets the focus, not the button.
+          (e.currentTarget.elements.namedItem("phone") as HTMLInputElement | null)?.focus();
+          return;
+        }
         onCall(msg.id, { name: String(f.get("name") ?? "").trim(), phone, when: t(WHEN[when], lang) });
       }}
     >
@@ -524,7 +550,7 @@ const KA_MONTHS = ["იან", "თებ", "მარ", "აპრ", "მა�
 const DAY_FMT = (d: Date, lang: Lang) =>
   lang === "ka" ? `${KA_DAYS[d.getDay()]}, ${d.getDate()} ${KA_MONTHS[d.getMonth()]}` : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
-function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: string; onVisit: Props["onVisit"] }) {
+function VisitForm({ msg, lang, name, onVisit, latest }: { msg: Msg; lang: Lang; name: string; onVisit: Props["onVisit"]; latest: boolean }) {
   // A day she picked from the question (e.g. the Saturday after a holiday) may lie past the seven chips: add it.
   const base = visitDays();
   const days = msg.day && !base.some((d) => dayKey(d) === msg.day) ? [...base, fromDayKey(msg.day)] : base;
@@ -533,18 +559,30 @@ function VisitForm({ msg, lang, name, onVisit }: { msg: Msg; lang: Lang; name: s
   const [err, setErr] = useState("");
   const [phoneOk, setPhoneOk] = useState(false);
   const id = useId();
+  const formRef = useFirstField(msg.done || !latest);
   // The message goes as soon as what it asks for is fixed.
   const shown = err === t(UI.pick, lang) && day && time ? "" : err === t(UI.phoneHelp, lang) && phoneOk ? "" : err;
   if (msg.done) return <p className={s.formDone}>✓ {t(UI.sentForm, lang)}</p>;
   return (
     <form
+      ref={formRef}
       className={s.form}
       onSubmit={(e) => {
         e.preventDefault();
-        const f = new FormData(e.currentTarget);
+        const form = e.currentTarget;
+        const f = new FormData(form);
         const phone = String(f.get("phone") ?? "");
-        if (!day || !time) return setErr(t(UI.pick, lang));
-        if (digits(phone) < 9) return setErr(t(UI.phoneHelp, lang));
+        // The first thing to fix gets the focus, not the button.
+        if (!day || !time) {
+          setErr(t(UI.pick, lang));
+          form.querySelectorAll<HTMLButtonElement>("fieldset")[day ? 1 : 0]?.querySelector("button")?.focus();
+          return;
+        }
+        if (digits(phone) < 9) {
+          setErr(t(UI.phoneHelp, lang));
+          (form.elements.namedItem("phone") as HTMLInputElement | null)?.focus();
+          return;
+        }
         onVisit(msg.id, { name: String(f.get("name") ?? "").trim(), phone, day, time });
       }}
     >

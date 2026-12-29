@@ -89,6 +89,8 @@ export class ShowroomScene {
   protected lampMat = new THREE.MeshStandardMaterial({ color: "#f4efe6", emissive: new THREE.Color("#ffd27a"), emissiveIntensity: 0 });
   protected litMat = new THREE.MeshStandardMaterial({ color: "#6d7680", roughness: 0.3, emissive: new THREE.Color("#ffcf7a"), emissiveIntensity: 0 });
   protected hiMat = new THREE.MeshStandardMaterial({ color: "#d9f3e2", roughness: 0.6, emissive: ACCENT, emissiveIntensity: 0.28 });
+  /** A single floor stands out more than a whole block: a clear green band, not a pale tint of the façade. */
+  protected floorHiMat = new THREE.MeshStandardMaterial({ color: "#6fd697", roughness: 0.55, emissive: ACCENT, emissiveIntensity: 0.5 });
   protected markerMat = new THREE.MeshStandardMaterial({ color: "#2ecc71", emissive: ACCENT, emissiveIntensity: 0.8, transparent: true, opacity: 0.85 });
   protected doors: THREE.Mesh[] = [];
 
@@ -912,6 +914,8 @@ export class ShowroomScene {
   hoverTarget(t: Target | null) {
     if (this.hovered?.key === t?.key) return;
     this.hovered = t;
+    // The pointer says "this can be clicked" over a model, a block, a floor or a flat.
+    this.renderer.domElement.style.cursor = t ? "pointer" : "";
     this.updateHoverMeshes(t);
     this.ev.hover(t);
   }
@@ -921,16 +925,16 @@ export class ShowroomScene {
     this.hoverMeshes = [];
     for (const m of this.models.values()) (m.outline.material as THREE.LineBasicMaterial).opacity = 0;
     if (!t) return;
-    const swap = (mesh: THREE.Mesh) => {
+    const swap = (mesh: THREE.Mesh, mat: THREE.Material = this.hiMat) => {
       this.hoverMeshes.push({ mesh, mat: mesh.material });
-      mesh.material = this.hiMat;
+      mesh.material = mat;
     };
     if (t.kind === "model") (this.models.get(t.id as ProjectId)!.outline.material as THREE.LineBasicMaterial).opacity = 1;
     if (t.kind === "block") this.blocks.get(t.id)?.floors.forEach((m, f) => f >= 2 && swap(m));
     if (t.kind === "floor") {
       const [bid, f] = t.id.split(":");
       const m = this.blocks.get(bid)?.floors[+f];
-      if (m) swap(m);
+      if (m) swap(m, this.floorHiMat);
     }
     if (t.kind === "unit") {
       const m = this.unitTiles.get(t.id);
@@ -1175,8 +1179,10 @@ export class ShowroomScene {
       };
       if (g.t >= 1) this.glide = null;
     }
-    // Floors lift away or settle back.
-    if (Math.abs(this.lift.k - this.lift.target) > 0.0005) {
+    // Floors lift away or settle back. Going up a level, they wait until the camera has pulled out,
+    // so the upper floors never come down through the camera.
+    const waitForCamera = this.lift.target === 0 && !!this.glide && this.glide.t < 0.6;
+    if (Math.abs(this.lift.k - this.lift.target) > 0.0005 && !waitForCamera) {
       this.lift.k += Math.sign(this.lift.target - this.lift.k) * Math.min(Math.abs(this.lift.target - this.lift.k), raw / (this.reduced ? 0.01 : 0.9));
       this.applyLift();
       if (this.lift.k <= 0.001 && this.lift.target === 0) {
