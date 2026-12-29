@@ -807,14 +807,22 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
     if (placeRef.current.level !== "room") go({ level: "room" }, "silent");
     sc?.gesture("wave");
     // The line starts "Your visit:", so the visit time comes first without a second "Visit:" (AIL-382 L1).
+    // Without a booked visit the line no longer starts "Your visit:" (AIL-387 L5).
     const parts: string[] = [];
-    if (ctx.current.visit) parts.push(ctx.current.visit);
+    const visit = ctx.current.visit;
+    if (visit) parts.push(visit);
     const list = shortRef.current.map((id) => unitById(id)?.number).filter(Boolean);
-    if (list.length) parts.push(l === "ka" ? `შენახული ბინები: ${list.join(", ")}` : `saved apartments: ${list.join(", ")}`);
-    if (ctx.current.call) parts.push(l === "ka" ? `ზარი: ${ctx.current.call}` : `call: ${ctx.current.call}`);
+    if (list.length) {
+      if (visit) parts.push(l === "ka" ? `შენახული ბინები: ${list.join(", ")}` : `saved apartments: ${list.join(", ")}`);
+      else parts.push(l === "ka" ? `დღეს შეინახეთ ბინები: ${list.join(", ")}` : `Today you saved apartments ${list.join(", ")}`);
+    }
+    if (ctx.current.call) parts.push(l === "ka" ? `ზარი: ${ctx.current.call}` : visit || list.length ? `call: ${ctx.current.call}` : `Call: ${ctx.current.call}`);
+    const summary = !parts.length
+      ? (l === "ka" ? "თქვენი ვიზიტი: ამჯერად არაფერი შეგვინახავს. ყოველთვის მობრძანდით." : "Your visit: nothing saved this time. You're always welcome.")
+      : (visit ? (l === "ka" ? "თქვენი ვიზიტი: " : "Your visit: ") : "") + parts.join("; ") + ".";
     mariam([
       { text: l === "ka" ? "ნახვამდის! მოხარული ვიქნები, თუ ოფისში გვესტუმრებით." : "Goodbye! I'd be glad to see you at our office." },
-      { text: (l === "ka" ? "თქვენი ვიზიტი: " : "Your visit: ") + (parts.length ? parts.join("; ") + "." : l === "ka" ? "ამჯერად არაფერი შეგვინახავს. ყოველთვის მობრძანდით." : "nothing saved this time. You're always welcome.") },
+      { text: summary },
     ]);
     queue.current = queue.current.then(
       () =>

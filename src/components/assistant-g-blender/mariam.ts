@@ -32,6 +32,10 @@ const SHAPES: Record<string, [number, number, number]> = {
   X: [0, 0, 0],
 };
 
+/** Looping base clips, and the bones that stay with them while a gesture plays. */
+const LOOPS = ["idle", "walk", "talk"];
+const LEGS = /^(root|hip|upperleg_|lowerleg_|foot_|ball_)/;
+
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 
 export class ClayMariam extends Mariam {
@@ -68,9 +72,17 @@ export class ClayMariam extends Mariam {
           }
         });
         this.mixer = new THREE.AnimationMixer(fig);
+        // Legs and hips belong to idle/walk/talk only: gestures drive the upper body, so she keeps
+        // walking while she waves, points or presents (AIL-387 M1: she slid with still legs).
+        const clips: THREE.AnimationClip[] = [];
         for (const clip of g.animations) {
+          const upper = clip.tracks.filter((t) => !LEGS.test(t.name.split(".")[0]));
+          clips.push(new THREE.AnimationClip(clip.name, clip.duration, upper));
+          if (LOOPS.includes(clip.name)) clips.push(new THREE.AnimationClip(clip.name + "_legs", clip.duration, clip.tracks.filter((t) => LEGS.test(t.name.split(".")[0]))));
+        }
+        for (const clip of clips) {
           const a = this.mixer.clipAction(clip);
-          const once = !["idle", "walk", "talk"].includes(clip.name);
+          const once = !LOOPS.includes(clip.name.replace(/_legs$/, ""));
           if (once) {
             a.setLoop(THREE.LoopOnce, 1);
             a.clampWhenFinished = true;
@@ -82,6 +94,7 @@ export class ClayMariam extends Mariam {
           this.acts.set(clip.name, a);
         }
         this.acts.get("idle")?.setEffectiveWeight(1);
+        this.acts.get("idle_legs")?.setEffectiveWeight(1);
         // Swap the drawn figure for the figurine (her transparency set-up is rebuilt on next fade).
         this.root.clear();
         this.root.add(fig);
@@ -163,8 +176,14 @@ export class ClayMariam extends Mariam {
     this.acts.get("walk")?.setEffectiveWeight(base * walk);
     this.acts.get("talk")?.setEffectiveWeight(base * (1 - walk) * this.talkW);
     this.acts.get("idle")?.setEffectiveWeight(base * (1 - walk) * (1 - this.talkW) + 0.0001);
-    const walkA = this.acts.get("walk");
-    if (walkA) walkA.timeScale = 0.6 + walk * 0.4;
+    // Legs never give way to a gesture.
+    this.acts.get("walk_legs")?.setEffectiveWeight(walk);
+    this.acts.get("talk_legs")?.setEffectiveWeight((1 - walk) * this.talkW);
+    this.acts.get("idle_legs")?.setEffectiveWeight((1 - walk) * (1 - this.talkW) + 0.0001);
+    for (const n of ["walk", "walk_legs"]) {
+      const walkA = this.acts.get(n);
+      if (walkA) walkA.timeScale = 0.6 + walk * 0.4;
+    }
     this.mixer.update(dt);
     this.rig.updateMatrixWorld(true);
 
