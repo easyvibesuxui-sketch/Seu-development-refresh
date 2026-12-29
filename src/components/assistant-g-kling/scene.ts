@@ -335,9 +335,14 @@ export class ShowroomScene extends DrawnScene {
     let x1 = -Infinity;
     let y1 = -Infinity;
     const v = new THREE.Vector3();
+    const cam = new THREE.Vector3();
     this.camera.updateMatrixWorld();
     for (let i = 0; i < 8; i++) {
-      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(this.camera);
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+      // A corner behind the camera (a close floor view stands inside the model's box) projects mirrored and
+      // throws the zoom centre thousands of px off-screen (AIL-391 M-2): then the model fills the screen.
+      if (cam.copy(v).applyMatrix4(this.camera.matrixWorldInverse).z > -this.camera.near) return { x: 0, y: 0, w, h };
+      v.project(this.camera);
       const x = ((v.x + 1) / 2) * w;
       const y = ((1 - v.y) / 2) * h;
       x0 = Math.min(x0, x);
@@ -345,6 +350,11 @@ export class ShowroomScene extends DrawnScene {
       y0 = Math.min(y0, y);
       y1 = Math.max(y1, y);
     }
+    // Never trust a box more than a screen past any edge.
+    x0 = Math.max(x0, -w);
+    y0 = Math.max(y0, -h);
+    x1 = Math.min(x1, 2 * w);
+    y1 = Math.min(y1, 2 * h);
     return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
   }
 
@@ -418,7 +428,8 @@ export class ShowroomScene extends DrawnScene {
     this.room.override({ x: cx + k * (f.x - c2.x), y: cy + k * (f.y - c2.y), w: f.w * k, h: f.h * k });
     // Mariam fades out over the first part of the way in (and back in over the last part of the way out), so
     // the zoom never blows her up over the model; the room stays, empty, under her.
-    this.room.setFigure(1 - smooth(0, 0.35, z.t));
+    // She is gone by the time the room has grown 15% (a typed floor zoom grows it sooner than a model tap: L-1).
+    this.room.setFigure(Math.min(1 - smooth(0, 0.35, z.t), 1 - smooth(1, 1.15, k)));
     // The 3D view melts in from the model outwards.
     c.style.opacity = String(smooth(0.12, 0.6, e));
     const R = Math.max(r3.w, r3.h) * s * (0.75 + 2.5 * smooth(0.3, 1, e)) + Math.hypot(w, h) * smooth(0.55, 1, e);
