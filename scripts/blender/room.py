@@ -84,12 +84,27 @@ plane("pavement", 24.0, 7.0, paving, 0, -0.02, FZ + 3.65, coll["floor"])
 
 # ---------------- shell ----------------
 S = coll["shell"]
-x = -9.0
+
+
+def wall_with_holes(name, w, h, d, x, z, holes):
+    """One wall box with rectangular openings cut out (boolean, exact solver). The wall faces are single
+    welded faces around each opening, so there are no box-to-box joints (and no T-junction cracks) at the
+    door head or the window lintels/sills (AIL-342 L1/L2). holes: (centre x, width, y bottom, y top)."""
+    ob = box(name, w, h, d, wall, x, h / 2, z, S)
+    for i, (hx, hw, y0, y1) in enumerate(holes):
+        cut = box(f"{name}_cut{i}", hw, y1 - y0, d + 0.4, wall, hx, (y0 + y1) / 2, z, S)
+        mod = ob.modifiers.new(f"cut{i}", "BOOLEAN")
+        mod.operation = "DIFFERENCE"
+        mod.solver = "EXACT"
+        mod.object = cut
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        bpy.data.objects.remove(cut, do_unlink=True)
+    return ob
+
+
+wall_with_holes("wall_back", 18.0, H, 0.3, 0.0, WZ, [(c, WW, SILL, HEAD) for c in WINS])
 for c in WINS:
-    w = c - WW / 2 - x
-    box("wall_back", w, H, 0.3, wall, x + w / 2, H / 2, WZ, S)
-    box("sill", WW, SILL, 0.3, wall, c, SILL / 2, WZ, S)
-    box("lintel", WW, H - HEAD, 0.3, wall, c, HEAD + (H - HEAD) / 2, WZ, S)
     # Slim dark frame and one mullion.
     box("win_f_l", 0.06, HEAD - SILL, 0.12, frame, c - WW / 2 + 0.03, (SILL + HEAD) / 2, WZ + 0.1, S)
     box("win_f_r", 0.06, HEAD - SILL, 0.12, frame, c + WW / 2 - 0.03, (SILL + HEAD) / 2, WZ + 0.1, S)
@@ -101,8 +116,6 @@ for c in WINS:
     box("win_glass", WW - 0.08, HEAD - SILL - 0.08, 0.012, glass_m, c, (SILL + HEAD) / 2, WZ + 0.08, coll["glass"])
     # Deep stone sill inside.
     box("win_board", WW + 0.1, 0.04, 0.32, stone, c, SILL + 0.02, WZ + 0.26, S)
-    x = c + WW / 2
-box("wall_back", 9 - x, H, 0.3, wall, x + (9 - x) / 2, H / 2, WZ, S)
 box("wall_left", 0.3, H, FZ - WZ + 0.3, wall, -9.15, H / 2, (FZ + WZ) / 2, S)
 box("wall_right", 0.3, H, FZ - WZ + 0.3, wall, 9.15, H / 2, (FZ + WZ) / 2, S)
 box("ceiling", 18.6, 0.2, FZ - WZ + 0.6, ceil_m, 0, H + 0.1, (FZ + WZ) / 2, S)
@@ -112,9 +125,7 @@ for lx in (-4.5, 0.0, 4.5):
         # Live (not baked): the browser draws them bright and blooms them (step 1b).
         box("glow_light", 2.2, 0.03, 0.18, light_m, lx, H - 0.01, lz, coll["live"])
 # Front wall with the door opening.
-box("wall_front_l", 7.8, H, 0.3, wall, -5.1, H / 2, FZ, S)
-box("wall_front_r", 7.8, H, 0.3, wall, 5.1, H / 2, FZ, S)
-box("wall_front_top", 2.4, H - 2.6, 0.3, wall, 0, 2.6 + (H - 2.6) / 2, FZ, S)
+wall_with_holes("wall_front", 18.0, H, 0.3, 0.0, FZ, [(0.0, 2.4, -0.2, 2.6)])
 for s in (-1, 1):
     box("door_jamb", 0.08, 2.6, 0.34, frame, s * 1.2, 1.3, FZ, S)
 box("door_head", 2.48, 0.08, 0.34, frame, 0, 2.6, FZ, S)

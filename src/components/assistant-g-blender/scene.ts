@@ -63,63 +63,6 @@ function plasterDetail(m: THREE.MeshBasicMaterial) {
   };
 }
 
-/**
- * The wall pieces of the room are separate boxes that meet edge to edge: the piece over the door, and the
- * lintel and sill pieces at each window, sit between two larger wall pieces. Along those joints the rasteriser
- * leaves a sub-pixel crack, and through it one sees the dark hidden end face of the next box: a 1 px dashed
- * dark line (AIL-376 L1/L2). Here the smaller piece's wall face is widened by 4 mm over the joint and brought
- * 1 mm forward, so it covers the joint instead of meeting it. Positions follow scripts/blender/room.py.
- */
-function coverWallJoints(shell: THREE.Mesh) {
-  const g = shell.geometry as THREE.BufferGeometry;
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  shell.updateWorldMatrix(true, false);
-  const M = shell.matrixWorld;
-  const inv = M.clone().invert();
-  const idx = g.index;
-  const vi = (t: number, k: number) => (idx ? idx.getX(t * 3 + k) : t * 3 + k);
-  const n = (idx ? idx.count : pos.count) / 3;
-  // Vertical joints: x, y range, wall-face z values, and the side (sign of x) where the smaller piece is.
-  const joints: { x: number; y0: number; y1: number; zs: number[]; inner: number }[] = [];
-  for (const x of [-1.2, 1.2]) joints.push({ x, y0: 2.55, y1: 4.25, zs: [7.15, 6.85], inner: -Math.sign(x) });
-  for (const w of [-5.4, -2.0, 2.0, 5.4])
-    for (const [x, inner] of [[w - 1.15, 1], [w + 1.15, -1]]) {
-      joints.push({ x, y0: 3.65, y1: 4.25, zs: [-5.05], inner });
-      joints.push({ x, y0: -0.05, y1: 0.5, zs: [-5.05], inner });
-    }
-  const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const moves = new Map<number, THREE.Vector3>();
-  for (let t = 0; t < n; t++) {
-    for (let k = 0; k < 3; k++) P[k].fromBufferAttribute(pos, vi(t, k)).applyMatrix4(M);
-    if (Math.abs(P[0].z - P[1].z) > 0.002 || Math.abs(P[0].z - P[2].z) > 0.002) continue;
-    const cx = (P[0].x + P[1].x + P[2].x) / 3;
-    const cy = (P[0].y + P[1].y + P[2].y) / 3;
-    // Facing: +1 toward +z (facade, back wall), -1 toward -z (inside of the front wall).
-    const e1 = new THREE.Vector3().subVectors(P[1], P[0]);
-    const e2 = new THREE.Vector3().subVectors(P[2], P[0]);
-    const nz = Math.sign(e1.cross(e2).z);
-    for (const j of joints) {
-      if (!j.zs.some((z) => Math.abs(P[0].z - z) < 0.01)) continue;
-      // The triangle must belong to the smaller piece: on its side of the joint and inside its height.
-      if (Math.sign(cx - j.x) !== j.inner || cy < j.y0 || cy > j.y1) continue;
-      for (let k = 0; k < 3; k++) {
-        const p = P[k];
-        if (Math.abs(p.x - j.x) > 0.006 || p.y < j.y0 || p.y > j.y1) continue;
-        const i = vi(t, k);
-        if (!moves.has(i)) moves.set(i, new THREE.Vector3(p.x - j.inner * 0.004, p.y, p.z + nz * 0.001));
-      }
-    }
-  }
-  for (const [i, w] of moves) {
-    const l = w.applyMatrix4(inv);
-    pos.setXYZ(i, l.x, l.y, l.z);
-  }
-  pos.needsUpdate = true;
-  g.computeBoundingSphere();
-  if (typeof window !== "undefined" && window.location.search.includes("debug"))
-    (window as unknown as { __joints?: number }).__joints = moves.size;
-}
-
 export class ShowroomScene extends DrawnScene {
   private furniture = new Map<string, THREE.Mesh>();
   // Set by buildRoom(), which the base constructor calls before this class's field initialisers run;
@@ -261,8 +204,6 @@ export class ShowroomScene extends DrawnScene {
             if (o.name === "room_shell") plasterDetail(o.material as THREE.MeshBasicMaterial);
           }
         });
-        const shell = room.getObjectByName("room_shell");
-        if (shell instanceof THREE.Mesh) coverWallJoints(shell);
         doors.sort((a) => (a.name === "door_l" ? -1 : 1));
         for (const r of rails) doors.find((d) => r.name.startsWith(d.name))?.attach(r);
         // The doors keep whatever the intro has done with the drawn ones.
