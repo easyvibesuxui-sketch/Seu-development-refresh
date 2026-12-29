@@ -544,24 +544,33 @@ export class ShowroomScene extends DrawnScene {
     }
     this.atDoor = false;
     const n = ++this.seq;
+    // Kept so "Skip intro" can open the chat: the walk-in's onEnd is cancelled by seq++ (AIL-391 S-1).
+    this.introDone = done;
     this.room.play("walkin", {
       dir: "assistant-g-kling",
       end: null,
       onEnd: () => {
         if (n !== this.seq) return;
+        const fin = this.introDone;
+        this.introDone = null;
         super.skipIntro();
         this.room.setLayout("room");
-        done();
+        fin?.();
       },
     });
   }
 
+  private introDone: (() => void) | null = null;
+
   skipIntro() {
+    const fin = this.introDone;
+    this.introDone = null;
     this.seq++;
     this.room.stop();
     this.room.setPose(null);
     this.room.setLayout("room", false);
     super.skipIntro();
+    fin?.();
   }
 
   /* ---------------- Mariam ---------------- */
