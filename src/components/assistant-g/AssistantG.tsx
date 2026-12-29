@@ -77,11 +77,11 @@ const VARKETILI = L(
   "SEU ვარკეთილი თბილისის ზღვასთან ახლოსაა. შეეხეთ კორპუსს, მერე სართულს და ნახავთ, რა არის თავისუფალი; ან მითხარით, რას ეძებთ.",
 );
 
-/** "drawn": everything drawn in code (/assistant-g/); "blender": the same visit with Blender-made 3D assets (/assistant-g-blender/); "kling": the room, the walk-in and Mariam as Kling pictures and clips, the models with Kling surfaces (/assistant-g-kling/). */
+/** "drawn": everything drawn in code (/assistant-g-drawn/); "blender": the same visit with Blender-made 3D assets (/assistant-g/); "kling": the room, the walk-in and Mariam as Kling pictures and clips, the models with Kling surfaces (/assistant-g-kling/). */
 export type GVariant = "drawn" | "blender" | "kling";
 const PATHS: Record<GVariant, Record<Lang, string>> = {
-  drawn: { ka: "/assistant-g/", en: "/en/assistant-g/" },
-  blender: { ka: "/assistant-g-blender/", en: "/en/assistant-g-blender/" },
+  drawn: { ka: "/assistant-g-drawn/", en: "/en/assistant-g-drawn/" },
+  blender: { ka: "/assistant-g/", en: "/en/assistant-g/" },
   kling: { ka: "/assistant-g-kling/", en: "/en/assistant-g-kling/" },
 };
 const now = () => {

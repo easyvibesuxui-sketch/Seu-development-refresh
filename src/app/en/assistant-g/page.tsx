@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import AssistantG from "@/components/assistant-g/AssistantG";
+import BlenderG from "@/components/assistant-g-blender/BlenderG";
+import { blenderMetadata } from "@/components/assistant-g-blender/share";
 
-export const metadata: Metadata = { title: "Virtual assistant G", robots: { index: false } };
+export const metadata: Metadata = blenderMetadata("en");
 
-// Assistant G in English: the same showroom, its language read from the path.
+// Assistant G in English with the Blender-made 3D assets (drawn version: /en/assistant-g-drawn/).
 export default function AssistantGPage() {
-  return <AssistantG />;
+  return <BlenderG />;
 }

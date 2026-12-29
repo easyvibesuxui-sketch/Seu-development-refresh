@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 /**
- * Share preview for the Blender test link (AIL-339): title, text and a 1200 x 630 picture of the room with Mariam,
+ * Share preview for Assistant G with the Blender assets (AIL-339; at /assistant-g/ since AIL-342): title, text and a 1200 x 630 picture of the room with Mariam,
  * with absolute URLs: the GitHub Pages site when built with a base path (the real site), else the test host
  * (override with NEXT_PUBLIC_SHARE_ORIGIN).
  */
@@ -12,14 +12,14 @@ const TEXT = {
   ka: {
     title: "SEU Development-ის ვირტუალური შოურუმი",
     description: "მარიამი გაჩვენებთ SEU-ს პროექტებს 3D მაკეტებზე: აირჩიეთ ბლოკი, სართული და ბინა, ნახეთ მზე და ჩრდილები და დაჯავშნეთ ვიზიტი.",
-    path: "/assistant-g-blender/",
+    path: "/assistant-g/",
     locale: "ka_GE",
     alt: "SEU Development-ის შოურუმი: მარიამი და სამი პროექტის მაკეტი",
   },
   en: {
     title: "SEU Development virtual showroom",
     description: "Mariam shows you SEU's projects on 3D models: pick a block, a floor and an apartment, see the sun and shadows, and book a visit.",
-    path: "/en/assistant-g-blender/",
+    path: "/en/assistant-g/",
     locale: "en_US",
     alt: "The SEU Development showroom: Mariam and the three project models",
   },

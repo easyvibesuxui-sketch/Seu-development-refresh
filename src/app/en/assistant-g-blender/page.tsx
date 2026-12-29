@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import BlenderG from "@/components/assistant-g-blender/BlenderG";
-import { blenderMetadata } from "@/components/assistant-g-blender/share";
+import MovedTo from "@/components/assistant-g-blender/MovedTo";
 
-export const metadata: Metadata = blenderMetadata("en");
+export const metadata: Metadata = { title: "Virtual assistant G", robots: { index: false } };
 
-// Assistant G in English with the Blender-made 3D assets (trial).
+// The Blender trial became Assistant G: this old link moves to /en/assistant-g/.
 export default function AssistantGBlenderPage() {
-  return <BlenderG />;
+  return <MovedTo to="/en/assistant-g/" label="Virtual assistant G" />;
 }

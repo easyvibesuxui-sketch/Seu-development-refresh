@@ -1,12 +1,9 @@
 import type { Metadata } from "next";
-import BlenderG from "@/components/assistant-g-blender/BlenderG";
-import { blenderMetadata } from "@/components/assistant-g-blender/share";
+import MovedTo from "@/components/assistant-g-blender/MovedTo";
 
-export const metadata: Metadata = blenderMetadata("ka");
+export const metadata: Metadata = { title: "ვირტუალური ასისტენტი G", robots: { index: false } };
 
-// Assistant G in Georgian with the Blender-made 3D assets (trial; English: /en/assistant-g-blender/).
-// Same visit, texts and answers as /assistant-g/; only the room, the models, the furniture and Mariam differ,
-// and going back lives in the chat instead of the top bar.
+// The Blender trial became Assistant G: this old link moves to /assistant-g/.
 export default function AssistantGBlenderPage() {
-  return <BlenderG />;
+  return <MovedTo to="/assistant-g/" label="ვირტუალური ასისტენტი G" />;
 }
