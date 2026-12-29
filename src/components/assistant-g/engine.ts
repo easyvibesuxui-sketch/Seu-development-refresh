@@ -232,7 +232,7 @@ const T = {
     "შემდეგი პროექტებია SEU ვარკეთილი II და III. დეტალები გაშვებისას გამოქვეყნდება; თუ გნებავთ, პირველს დაგიკავშირდებით.",
   ),
   projects: L(
-    "These are our three projects: Green Yard on the left, SEU Varketili in the centre and Vasilisko on the right. Click a model to look closer.",
+    "These are our three projects: Green Yard on the left, SEU Varketili in the centre and Vasilisko on the right. Tap a model to look closer.",
     "ეს ჩვენი სამი პროექტია: მარცხნივ Green Yard, ცენტრში SEU ვარკეთილი, მარჯვნივ ვასილისკო. დააჭირეთ მაკეტს და ახლოდან გაჩვენებთ.",
   ),
   askBeds: L("Gladly. How many bedrooms would you like?", "სიამოვნებით. რამდენსაძინებლიანი გნებავთ?"),

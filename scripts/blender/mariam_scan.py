@@ -6,7 +6,8 @@ instead of the MakeHuman figure (scripts/blender/mariam_real.py). Keyed with the
 (open, wide, round, blink), here made from the scan's own face bones (jaw, mouth corners, eyelids).
 Exported to public/assistant-g-blender/mariam.glb.
 
-Source files (FBX + textures) go in $AIL382_SRC (default: the AIL-382 scratch folder, src/claudia):
+Source files (FBX + textures) go in $AIL382_SRC (default: the server copy
+/opt/projects/knowledge/artifacts/seu/assistant-g-blender/mariam-scan-src/claudia, licence note beside it):
 rp_claudia_rigged_002_u3d.fbx, rp_claudia_rigged_002_dif.jpg, rp_claudia_rigged_002_norm.jpg,
 rp_claudia_rigged_002_gm.tga. Runs in Blender 5.3:
 
@@ -27,7 +28,7 @@ from common import OUT, args  # noqa: E402
 
 A = args()
 SCRATCH = os.environ.get("AIL382_SCRATCH", os.path.expanduser("~/.hermes/profiles/ceo/cache/scratch/ail382"))
-SRC = os.environ.get("AIL382_SRC", os.path.join(SCRATCH, "src", "claudia"))
+SRC = os.environ.get("AIL382_SRC", "/opt/projects/knowledge/artifacts/seu/assistant-g-blender/mariam-scan-src/claudia")
 NAME = "rp_claudia_rigged_002"
 HEIGHT = 1.74  # metres with her heels (the scan is 1.84)
 os.makedirs(os.path.join(SCRATCH, "renders"), exist_ok=True)

@@ -28,7 +28,7 @@ const TEXT = {
 export function blenderMetadata(lang: "ka" | "en"): Metadata {
   const t = TEXT[lang];
   const url = `${ORIGIN}${BASE}${t.path}`;
-  const image = { url: `${ORIGIN}${BASE}/assistant-g-blender/og.jpg`, width: 1200, height: 630, alt: t.alt };
+  const image = { url: `${ORIGIN}${BASE}/assistant-g/og.jpg`, width: 1200, height: 630, alt: t.alt };
   return {
     title: { absolute: t.title },
     description: t.description,
@@ -36,5 +36,10 @@ export function blenderMetadata(lang: "ka" | "en"): Metadata {
     alternates: { canonical: url, languages: { ka: `${ORIGIN}${BASE}${TEXT.ka.path}`, en: `${ORIGIN}${BASE}${TEXT.en.path}` } },
     openGraph: { type: "website", siteName: "SEU Development", title: t.title, description: t.description, url, locale: t.locale, images: [image] },
     twitter: { card: "summary_large_image", title: t.title, description: t.description, images: [image] },
+    // Attribution for Mariam's photo-scanned figure (CC BY 4.0 asks for the title, author, source and licence).
+    other: {
+      "asset-credits":
+        'Mariam: "Claudia Rigged 002" by Renderpeople (https://sketchfab.com/3d-models/claudia-rigged-002-3d-rigged-business-women-c659bd0accab47c6bbe390cf822a2b92), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), posed and animated for SEU',
+    },
   };
 }

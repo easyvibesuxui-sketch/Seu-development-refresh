@@ -365,7 +365,8 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
         const free = list.filter((u) => u.status === "available");
         if (free.length)
           mariam([
-            { text: LINES.floor[l] },
+            // G says "Tap" in English (also on touch screens, AIL-382 L3); /assistant/ keeps its own words.
+            { text: l === "en" ? LINES.floor.en.replace("Click ", "Tap ") : LINES.floor.ka },
             {
               text:
                 l === "ka"
@@ -805,11 +806,12 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
     const sc = sceneRef.current;
     if (placeRef.current.level !== "room") go({ level: "room" }, "silent");
     sc?.gesture("wave");
+    // The line starts "Your visit:", so the visit time comes first without a second "Visit:" (AIL-382 L1).
     const parts: string[] = [];
+    if (ctx.current.visit) parts.push(ctx.current.visit);
     const list = shortRef.current.map((id) => unitById(id)?.number).filter(Boolean);
-    if (list.length) parts.push(l === "ka" ? `შენახული ბინები: ${list.join(", ")}` : `Saved apartments: ${list.join(", ")}`);
-    if (ctx.current.visit) parts.push(l === "ka" ? `ვიზიტი: ${ctx.current.visit}` : `Visit: ${ctx.current.visit}`);
-    if (ctx.current.call) parts.push(l === "ka" ? `ზარი: ${ctx.current.call}` : `Call: ${ctx.current.call}`);
+    if (list.length) parts.push(l === "ka" ? `შენახული ბინები: ${list.join(", ")}` : `saved apartments: ${list.join(", ")}`);
+    if (ctx.current.call) parts.push(l === "ka" ? `ზარი: ${ctx.current.call}` : `call: ${ctx.current.call}`);
     mariam([
       { text: l === "ka" ? "ნახვამდის! მოხარული ვიქნები, თუ ოფისში გვესტუმრებით." : "Goodbye! I'd be glad to see you at our office." },
       { text: (l === "ka" ? "თქვენი ვიზიტი: " : "Your visit: ") + (parts.length ? parts.join("; ") + "." : l === "ka" ? "ამჯერად არაფერი შეგვინახავს. ყოველთვის მობრძანდით." : "nothing saved this time. You're always welcome.") },
@@ -1046,7 +1048,7 @@ export default function AssistantG({ variant = "drawn" }: { variant?: GVariant }
               </button>
             ))}
             {roomLabels.map((r) => (
-              <span key={`${openUnit!.id}-${r.key}`} ref={anchorRef(`${openUnit!.id}-${r.key}`, r.pos)} className={s.roomLabel}>
+              <span key={`${openUnit!.id}-${r.key}`} ref={anchorRef(`${openUnit!.id}-${r.key}`, r.pos)} className={s.roomLabel} data-room="">
                 <span>
                   <strong>{tr({ en: ROOM_EN[r.kind], ka: ROOM_KA[r.kind] }, lang)}</strong> {r.area.toFixed(1)} {lang === "ka" ? "მ²" : "m²"}
                 </span>

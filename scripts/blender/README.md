@@ -15,6 +15,7 @@ Run with the portable Blender on the server (headless, `nice`):
     $B -b --factory-startup --python scripts/blender/models.py -- bake       # green-yard, vasilisko, varketili
     $B -b --factory-startup --python scripts/blender/furniture.py -- bake
     $B -b --factory-startup --python scripts/blender/mariam.py -- export     # preview pose=walk@8 for stills
+    ~/.local/blender/blender5.sh -b --python scripts/blender/mariam_scan.py -- export   # Mariam since AIL-382 (photo scan, Blender 5.3)
     python3 scripts/blender/lipsync.py public/assistant-g-blender/lipsync.json   # Rhubarb mouth timing
 
 Output goes to `public/assistant-g-blender/` (about 1.7 MB in total). Renders and bake scratch go to
@@ -39,7 +40,8 @@ Output goes to `public/assistant-g-blender/` (about 1.7 MB in total). Renders an
   colour texture; the live sun lights them.
 - `furniture.glb`: bed, sofa, coffee table with rug, armchair, kitchen, dining set, wardrobe, bath,
   basin, WC, plant; the browser fits them into each room of the open floor.
-- `mariam.glb`: rigged clay figurine with clips idle, walk, talk, point, present, nod, wave and mouth
+- `mariam.glb` (since AIL-382): photo-scanned woman, "Claudia Rigged 002" by Renderpeople, CC BY 4.0, keyed by
+  `mariam_scan.py` (earlier: MakeHuman figure `mariam_real.py`, clay figurine `mariam.py`). Same clips idle, walk, talk, point, present, nod, wave and mouth
   morph targets open/wide/round; `lipsync.json` maps each recorded voice file to Rhubarb mouth cues.
 
 Going back = delete `src/app/assistant-g-blender`, `src/app/en/assistant-g-blender`,
