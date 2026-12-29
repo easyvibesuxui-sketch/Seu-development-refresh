@@ -1,10 +1,12 @@
 /*
- * Mariam for assistant G, Blender version: the realistic rigged woman from scripts/blender/mariam_real.py
- * (AIL-342; MPFB base with CC0 MakeHuman assets, the clay figurine before it was scripts/blender/mariam.py)
- * with hand-keyed clips (idle, walk, talk, point, present, nod, wave) and face shapes for the mouth and blinks. The browser still decides
+ * Mariam for assistant G, Blender version: a photo-scanned woman (Renderpeople "Claudia Rigged 002", CC BY 4.0)
+ * posed and keyed in Blender by scripts/blender/mariam_scan.py (AIL-382; the MakeHuman figure before it was
+ * scripts/blender/mariam_real.py, the clay figurine scripts/blender/mariam.py) with hand-keyed clips (idle,
+ * walk, talk, point, present, nod, wave) and face shapes for the mouth and blinks made from the scan's own
+ * jaw, mouth-corner and eyelid bones. The browser still decides
  * where she walks and what she points at: the point clip lifts her arm and the arm is then aimed at
  * the model; her head turns towards what she looks at; her mouth follows the recorded voice with
- * the timing Rhubarb Lip Sync took from each file (lipsync.json). Until the figurine has loaded she
+ * the timing Rhubarb Lip Sync took from each file (lipsync.json). Until the figure has loaded she
  * is the code-drawn figure.
  */
 
@@ -256,12 +258,19 @@ export class ClayMariam extends Mariam {
 }
 
 /**
- * Realistic figure (scripts/blender/mariam_real.py): skin gets a soft red sheen where light grazes it
- * (a cheap stand-in for light scattering under the skin), eyes a wet clear coat, hair cut-out alpha so
- * its cards sort correctly. Other materials stay as exported.
+ * Scanned figure (scripts/blender/mariam_scan.py, one material "scan"): colour taken down a touch.
+ * The MakeHuman figure (scripts/blender/mariam_real.py) had separate pieces: skin gets a soft red sheen
+ * where light grazes it (a cheap stand-in for light scattering under the skin), eyes a wet clear coat,
+ * hair cut-out alpha so its cards sort correctly. Other materials stay as exported.
  */
 function realMaterial(m: THREE.MeshStandardMaterial): THREE.Material {
   if (!m || !("name" in m)) return m;
+  if (m.name === "scan") {
+    // The photo-scan colour already holds soft studio light; under the room's sun, sky and studio
+    // reflections it reads a little washed out, so it is taken down a touch.
+    m.color.setScalar(0.86);
+    return m;
+  }
   if (m.name === "skin" || m.name === "eyes") {
     const p = new THREE.MeshPhysicalMaterial();
     THREE.MeshStandardMaterial.prototype.copy.call(p, m);
