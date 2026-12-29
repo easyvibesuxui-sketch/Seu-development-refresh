@@ -3,11 +3,15 @@
  * /assistant/), laid in the page under G's 3D canvas. Code only places, pans and swaps Kling pixels.
  *
  * - The wide daylight still (room-wide-day, 3104 x 1312) covers the screen ("room" layout); the mouse,
- *   a drag or a picked model turn the view a little along it.
- * - Mariam's clips and her stills beside a model are 16:9 frames that sit at CLIP_FRAME inside the
- *   wide still, so they come and go unseen over it.
- * - "frame" layout: the still grows until CLIP_FRAME covers the screen. The walk-in and the camera
- *   glides into the models are full 16:9 takes shown there; their last frame hands over to the 3D view.
+ *   a drag or a pointed model turn the view a little along it.
+ * - Mariam's clips and her stills are 16:9 frames at CLIP_FRAME inside the wide still. At her place she
+ *   is a frame of her own clips (rest.jpg), not the wide still: the clips were rendered a little softer
+ *   and warmer than the still, so a clip starting or ending over the still made the whole room blink.
+ * - Two video elements take turns: the next take is shown only once its first frame is on screen, so
+ *   there is never an empty frame between two takes. Each still is its own decoded <img> (no src swaps).
+ * - "frame" layout: the still grows until CLIP_FRAME covers the screen (the door, the walk-in).
+ * - The still moves only by transform (never width/height), eased in code every frame, so the labels on
+ *   the models move with the picture. The scene can also drive it directly (the zoom into a model).
  */
 
 import { CLIP_FRAME, ROOM_WIDE, WALKS } from "@/data/assistant";
@@ -16,6 +20,12 @@ import type { ProjectId } from "@/components/assistant-g/data";
 
 const RATIO = ROOM_WIDE.ratio;
 const F = { x: CLIP_FRAME.left / 100, y: CLIP_FRAME.top / 100, w: CLIP_FRAME.width / 100, h: CLIP_FRAME.height / 100 };
+/** The still's own pixel size: the box is laid out at this size and only scaled, so it stays sharp. */
+const NW = 3104;
+const NH = NW / RATIO;
+/** The widest the still is ever drawn (px). The browser keeps a moving layer's pixels at the scale it was first
+ * drawn at: a still first shown far bigger (going back from a flat) would need a huge picture and paint in tiles. */
+export const MAX_STILL_W = NW * 1.6;
 
 /** The models on the wide still (shares of its width and height): their glass cases, for pointing and labels. */
 export const MODEL_RECTS: Record<ProjectId, { x0: number; x1: number; y0: number; y1: number }> = {
@@ -30,32 +40,41 @@ const PHONE_X = 0.44;
 /** The three glass cases across the still (shares): the room view always keeps this band in the free part of the screen. */
 const SPAN = { x0: 0.17, x1: 0.815 };
 
-/** "frame": the 16:9 takes cover the screen (the door, the walk-in); "glide": the same, centred like the 3D view that takes over. */
-export type Layout = "room" | "frame" | "glide";
-type Clip = { src: string; loop?: boolean; rate?: number; end?: string | null; full?: boolean; hold?: boolean };
+/** Mariam at her place: the first frame of her talk take (her takes at her place start and end on it). */
+const REST = "/assistant-g-kling/rest.jpg";
+const DOOR = "/assistant-g-kling/door.jpg";
+
+/** "frame": the 16:9 takes cover the screen (the door, the walk-in). */
+export type Layout = "room" | "frame";
+export type Rect = { x: number; y: number; w: number; h: number };
+type Clip = { src: string; loop?: boolean; end?: string | null; hold?: boolean; token: number };
 
 const asset = (name: string, dir = "assistant") => withBase(`/${dir}/${name}`);
-const video = (name: string, dir = "assistant") => {
-  const webm = asset(`${name}.webm`, dir);
-  const mp4 = asset(`${name}.mp4`, dir);
-  return { webm, mp4 };
-};
+const poseUrl = (src: string) => (src.startsWith("/") ? withBase(src) : asset(src));
 
 export class KlingRoom {
   el: HTMLDivElement;
   private box: HTMLDivElement;
-  private back: HTMLImageElement;
-  private still: HTMLImageElement;
   private frame: HTMLDivElement;
-  private pose: HTMLImageElement;
-  private clip: HTMLVideoElement;
+  private poses = new Map<string, HTMLImageElement>();
+  private poseOn: HTMLImageElement | null = null;
+  private clips: [HTMLVideoElement, HTMLVideoElement];
+  private active = 0; // the clip element on screen (or last on screen)
   private size = { w: 1, h: 1 };
   private layoutNow: Layout = "room";
   private pan = 0; // -1..1 along the free part of the still
   private focus: number | null = null;
+  private focusNow: number | null = null;
   private onEnd: (() => void) | null = null;
   private current: Clip | null = null;
-  rect = { x: 0, y: 0, w: 1, h: 1 };
+  private token = 0;
+  /** Where the layout wants the still (target) and where it is drawn now (rect). */
+  private target: Rect = { x: 0, y: 0, w: 1, h: 1 };
+  rect: Rect = { x: 0, y: 0, w: 1, h: 1 };
+  private easing = false;
+  private tween: { from: Rect; t: number; dur: number } | null = null;
+  private overridden = false;
+  private lastTick = 0;
   reduced = false;
   mobile = false;
 
@@ -63,37 +82,43 @@ export class KlingRoom {
     const el = (this.el = document.createElement("div"));
     el.style.cssText = "position:absolute;inset:0;overflow:hidden;background:#efe9e0;pointer-events:none";
     // Where the still is smaller than the screen (beside the phone), the same room far out of focus fills the rest.
-    const back = (this.back = document.createElement("img"));
+    const back = document.createElement("img");
     back.alt = "";
     back.decoding = "async";
     back.src = asset("tex/room-blur.jpg", "assistant-g-kling");
     back.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block";
     const box = (this.box = document.createElement("div"));
-    box.style.cssText = "position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform";
-    const still = (this.still = document.createElement("img"));
+    box.style.cssText = `position:absolute;left:0;top:0;width:${NW}px;height:${NH}px;transform-origin:0 0;will-change:transform`;
+    const still = document.createElement("img");
     still.alt = "";
     still.decoding = "async";
     still.src = asset("room-wide-day.jpg");
     // Its top and side edges melt into the out-of-focus room behind; the bottom edge is the screen's (or the chat sheet's).
     const edge = "linear-gradient(to right, transparent, #000 3%, #000 97%, transparent), linear-gradient(to bottom, transparent, #000 7%)";
     still.style.cssText = `position:absolute;inset:0;width:100%;height:100%;display:block;mask-image:${edge};-webkit-mask-image:${edge};mask-composite:intersect;-webkit-mask-composite:source-in`;
+    // Mariam's frame: its edges melt into the wide still, so the frame is never seen as a box.
+    const fedge = "linear-gradient(to right, transparent, #000 2.5%, #000 97.5%, transparent), linear-gradient(to bottom, transparent, #000 3%, #000 97%, transparent)";
     const frame = (this.frame = document.createElement("div"));
-    frame.style.cssText = `position:absolute;left:${F.x * 100}%;top:${F.y * 100}%;width:${F.w * 100}%;height:${F.h * 100}%;overflow:hidden`;
-    const pose = (this.pose = document.createElement("img"));
-    pose.alt = "";
-    pose.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0";
-    const clip = (this.clip = document.createElement("video"));
-    clip.muted = true;
-    clip.playsInline = true;
-    clip.preload = "auto";
-    clip.setAttribute("aria-hidden", "true");
-    // A video at opacity 0 is not painted, so its first frame would flash in late: it rests just above 0.
-    clip.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.004";
-    clip.addEventListener("ended", this.ended);
-    frame.append(pose, clip);
+    frame.style.cssText = `position:absolute;left:${F.x * 100}%;top:${F.y * 100}%;width:${F.w * 100}%;height:${F.h * 100}%;overflow:hidden;mask-image:${fedge};-webkit-mask-image:${fedge};mask-composite:intersect;-webkit-mask-composite:source-in`;
+    const mk = () => {
+      const c = document.createElement("video");
+      c.muted = true;
+      c.playsInline = true;
+      c.preload = "auto";
+      c.setAttribute("aria-hidden", "true");
+      // A video at opacity 0 is not painted, so its first frame would come in late: it rests just above 0.
+      c.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.004";
+      c.addEventListener("ended", this.ended);
+      return c;
+    };
+    this.clips = [mk(), mk()];
+    frame.append(...this.clips);
     box.append(still, frame);
     el.append(back, box);
     host.insertBefore(el, before);
+    // Her stills are decoded up front, so showing one never shows the wide still under it for a frame.
+    for (const s of [REST, DOOR, ...Object.values(WALKS).map((w) => `${w!.to}-end.jpg`)]) this.poseImg(s);
+    this.setPose(null);
   }
 
   /* ---------------- layout ---------------- */
@@ -106,7 +131,7 @@ export class KlingRoom {
   setLayout(l: Layout, animate = true) {
     if (this.layoutNow === l) return;
     this.layoutNow = l;
-    this.place(animate);
+    this.place(animate, true);
   }
 
   get layout() {
@@ -118,7 +143,7 @@ export class KlingRoom {
     if (Math.abs(p - this.pan) < 0.002 && focus === this.focus) return;
     this.pan = p;
     this.focus = focus;
-    if (this.layoutNow === "room") this.place(false);
+    if (this.layoutNow === "room") this.place(true);
   }
 
   /** The part of the screen the phone leaves free (right on a computer, bottom on a phone). */
@@ -127,22 +152,22 @@ export class KlingRoom {
   setInsets(right: number, bottom: number) {
     if (right === this.insets.right && bottom === this.insets.bottom) return;
     this.insets = { right, bottom };
-    if (this.layoutNow === "room") this.place(true);
+    if (this.layoutNow === "room") this.place(true, true);
   }
 
-  private place(animate: boolean) {
+  /** Where the still goes for this layout (screen px). */
+  layoutRect(l: Layout = this.layoutNow): Rect {
     const { w: vw, h: vh } = this.size;
     let W: number;
     let H: number;
     let x: number;
     let y: number;
-    if (this.layoutNow !== "room") {
-      // The 16:9 frame covers the screen; on a narrow screen its band follows Mariam and the middle model
-      // (a glide stays centred, as the live 3D view that takes over at its last frame).
+    if (l === "frame") {
+      // The 16:9 frame covers the screen; on a narrow screen its band follows Mariam and the middle model.
       const fw = Math.max(vw, vh * (16 / 9));
       W = fw / F.w;
       H = W / RATIO;
-      const frameX = vw >= fw || this.layoutNow === "glide" ? 0.5 : 0.42;
+      const frameX = vw >= fw ? 0.5 : 0.42;
       x = vw / 2 - (F.x + frameX * F.w) * W;
       x = Math.min(-F.x * W, Math.max(vw - (F.x + F.w) * W, x));
       y = vh / 2 - (F.y + F.h / 2) * H;
@@ -160,7 +185,7 @@ export class KlingRoom {
       W = Math.min(Wc, fit);
       H = W / RATIO;
       const fitted = W < Wc - 0.5;
-      const base = fitted ? (SPAN.x0 + SPAN.x1) / 2 : (this.focus ?? (this.mobile ? PHONE_X : REST_X));
+      const base = fitted ? (SPAN.x0 + SPAN.x1) / 2 : (this.focusNow ?? (this.mobile ? PHONE_X : REST_X));
       const free = Math.max(0, W - vw);
       const mid = fw / 2;
       x = mid - base * W - this.pan * free * 0.18;
@@ -171,12 +196,78 @@ export class KlingRoom {
       if (lo <= hi) x = Math.min(hi, Math.max(lo, x));
       y = fitted ? avail - H : this.mobile ? Math.min(0, avail - H) : (vh - H) / 2;
     }
-    this.rect = { x, y, w: W, h: H };
-    const b = this.box.style;
-    b.transition = animate && !this.reduced ? "transform 0.9s cubic-bezier(.45,0,.25,1), width 0.9s cubic-bezier(.45,0,.25,1), height 0.9s cubic-bezier(.45,0,.25,1)" : "none";
-    b.width = `${W}px`;
-    b.height = `${H}px`;
-    b.transform = `translate3d(${x}px, ${y}px, 0)`;
+    return { x, y, w: W, h: H };
+  }
+
+  private place(animate: boolean, tween = false) {
+    this.target = this.layoutRect();
+    if (this.overridden) return;
+    if (!animate || this.reduced) {
+      this.easing = false;
+      this.tween = null;
+      this.draw(this.target);
+      return;
+    }
+    // A change of layout or of the phone's room is one timed, eased move; small turns follow softly.
+    if (tween) this.tween = { from: { ...this.rect }, t: 0, dur: 0.9 };
+    this.easing = true;
+  }
+
+  /** One step of the eased move (the scene calls it every frame). A pointed model's focus eases too. */
+  tick() {
+    const now = performance.now();
+    const dt = this.lastTick ? Math.min(0.1, (now - this.lastTick) / 1000) : 1 / 60;
+    this.lastTick = now;
+    if (this.layoutNow === "room" && this.focusNow !== this.focus) {
+      const rest = this.mobile ? PHONE_X : REST_X;
+      const to = this.focus ?? rest;
+      const from = this.focusNow ?? rest;
+      const next = from + (to - from) * (1 - Math.exp(-dt / 0.25));
+      this.focusNow = Math.abs(next - to) < 0.0005 ? this.focus : next;
+      this.target = this.layoutRect();
+      if (!this.overridden) this.easing = true;
+    }
+    if (!this.easing || this.overridden) return;
+    const tw = this.tween;
+    if (tw) {
+      tw.t = Math.min(1, tw.t + dt / tw.dur);
+      const e = tw.t < 0.5 ? 4 * tw.t * tw.t * tw.t : 1 - Math.pow(-2 * tw.t + 2, 3) / 2;
+      const f = tw.from;
+      const t = this.target;
+      this.draw({ x: f.x + (t.x - f.x) * e, y: f.y + (t.y - f.y) * e, w: f.w + (t.w - f.w) * e, h: f.h + (t.h - f.h) * e });
+      if (tw.t >= 1) {
+        this.tween = null;
+        this.easing = false;
+      }
+      return;
+    }
+    const k = 1 - Math.exp(-dt / 0.2);
+    const r = this.rect;
+    const t = this.target;
+    const n = { x: r.x + (t.x - r.x) * k, y: r.y + (t.y - r.y) * k, w: r.w + (t.w - r.w) * k, h: r.h + (t.h - r.h) * k };
+    if (Math.abs(n.x - t.x) < 0.3 && Math.abs(n.y - t.y) < 0.3 && Math.abs(n.w - t.w) < 0.3) {
+      this.easing = false;
+      this.draw(t);
+    } else this.draw(n);
+  }
+
+  /** The scene drives the still directly (the zoom into a model and back); null hands it back to the layout, from where it is. */
+  override(r: Rect | null) {
+    if (r) {
+      this.overridden = true;
+      this.easing = false;
+      this.tween = null;
+      this.draw(r);
+      return;
+    }
+    this.overridden = false;
+    this.target = this.layoutRect();
+    this.easing = true;
+  }
+
+  private draw(r: Rect) {
+    this.rect = { ...r };
+    this.box.style.transform = `translate3d(${r.x}px, ${r.y}px, 0) scale(${r.w / NW})`;
   }
 
   /** A point on the still (shares) on the screen (px). */
@@ -189,27 +280,46 @@ export class KlingRoom {
     return [(x - this.rect.x) / this.rect.w, (y - this.rect.y) / this.rect.h];
   }
 
+  /** A model's glass case on the screen (px), in the still as drawn now or as `at` would draw it. */
+  modelRect(id: ProjectId, at: Rect = this.rect): Rect {
+    const m = MODEL_RECTS[id];
+    return { x: at.x + m.x0 * at.w, y: at.y + m.y0 * at.h, w: (m.x1 - m.x0) * at.w, h: (m.y1 - m.y0) * at.h };
+  }
+
   /* ---------------- pictures ---------------- */
 
   show(on: boolean) {
     this.el.style.visibility = on ? "" : "hidden";
   }
 
-  /** Mariam's still at CLIP_FRAME (null: her place in the wide still). `src` is a path under /assistant/ or a full URL. */
-  setPose(src: string | null) {
-    if (!src) {
-      this.pose.style.opacity = "0";
-      return;
+  private poseImg(src: string) {
+    const url = poseUrl(src);
+    let img = this.poses.get(url);
+    if (!img) {
+      img = document.createElement("img");
+      img.alt = "";
+      img.src = url;
+      img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0";
+      img.decode?.().catch(() => {});
+      this.frame.insertBefore(img, this.clips[0]);
+      this.poses.set(url, img);
     }
-    const url = src.startsWith("/") ? withBase(src) : asset(src);
-    if (!this.pose.src.endsWith(url)) this.pose.src = url;
-    this.pose.style.opacity = "1";
+    return img;
+  }
+
+  /** Mariam's still at CLIP_FRAME (null: at her place). `src` is a file under /assistant/ or a path from the site root. */
+  setPose(src: string | null) {
+    const img = this.poseImg(src ?? REST);
+    if (img === this.poseOn) return;
+    img.style.opacity = "1";
+    if (this.poseOn) this.poseOn.style.opacity = "0";
+    this.poseOn = img;
   }
 
   /** The door: its picture fills the frame. */
   door() {
     this.stop();
-    this.setPose("/assistant-g-kling/door.jpg");
+    this.setPose(DOOR);
     this.setLayout("frame", false);
   }
 
@@ -221,59 +331,95 @@ export class KlingRoom {
     return this.current?.src ?? null;
   }
 
-  /** Plays one take at CLIP_FRAME; `end` is the still it rests on afterwards (null: the wide still); `hold` keeps its last frame until stop(). */
+  /** The clip element on screen (for checks). */
+  get clip() {
+    return this.clips[this.active];
+  }
+
+  /** The still under the clips (for checks). */
+  get pose() {
+    return this.poseOn!;
+  }
+
+  /** Plays one take at CLIP_FRAME; `end` is the still it rests on afterwards (null: her place); `hold` keeps its last frame until stop(). */
   play(name: string, opts: { dir?: string; loop?: boolean; rate?: number; end?: string | null; hold?: boolean; onEnd?: () => void } = {}) {
     if (this.reduced) {
       this.setPose(opts.end ?? null);
       opts.onEnd?.();
       return;
     }
-    const v = video(name, opts.dir);
-    const c = this.clip;
+    const token = ++this.token;
     this.onEnd = opts.onEnd ?? null;
-    this.current = { src: name, loop: opts.loop, end: opts.end ?? null, hold: opts.hold };
+    this.current = { src: name, loop: opts.loop, end: opts.end ?? null, hold: opts.hold, token };
+    // The next take loads in the element that is not on screen; the one on screen stays until the new one shows.
+    const shownEl = this.clips[this.active];
+    const showing = shownEl.style.opacity === "1";
+    const idx = showing ? 1 - this.active : this.active;
+    const c = this.clips[idx];
+    c.dataset.token = String(token);
     c.loop = !!opts.loop;
-    const src = c.canPlayType("video/webm; codecs=vp9") ? v.webm : v.mp4;
+    const webm = c.canPlayType("video/webm; codecs=vp9");
+    const src = asset(`${name}.${webm ? "webm" : "mp4"}`, opts.dir);
     if (!c.src.endsWith(src)) c.src = src;
     else c.currentTime = 0;
     c.playbackRate = opts.rate ?? 1;
+    let done = false;
     const reveal = () => {
+      if (done || token !== this.token) return;
+      done = true;
       c.style.opacity = "1";
-      c.removeEventListener("playing", reveal);
+      const other = this.clips[1 - idx];
+      other.pause();
+      other.style.opacity = "0.004";
+      this.active = idx;
     };
-    c.addEventListener("playing", reveal);
-    c.play().catch(() => this.ended());
+    // Shown once its first frame is really on screen (not just "playing").
+    const v = c as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(reveal);
+    else c.addEventListener("playing", () => window.setTimeout(reveal, 34), { once: true });
+    c.play().catch(() => {
+      if (token === this.token) this.finish(c);
+    });
   }
 
   /** Ends a looping take at the end of its cycle. */
   release() {
-    if (this.current?.loop) this.clip.loop = false;
+    if (!this.current?.loop) return;
+    for (const c of this.clips) if (c.dataset.token === String(this.current.token)) c.loop = false;
   }
 
   stop() {
-    this.clip.pause();
-    this.clip.style.opacity = "0.004";
+    this.token++;
+    for (const c of this.clips) {
+      c.pause();
+      c.style.opacity = "0.004";
+    }
     this.current = null;
     this.onEnd = null;
   }
 
-  private ended = () => {
+  private ended = (e: Event) => this.finish(e.target as HTMLVideoElement);
+
+  private finish(c: HTMLVideoElement) {
     const cur = this.current;
+    if (!cur || c.dataset.token !== String(cur.token)) return;
     const cb = this.onEnd;
     this.current = null;
     this.onEnd = null;
-    if (cur?.hold) {
-      // A glide's last frame stays on screen while the 3D view fades in over it.
+    if (cur.hold) {
       cb?.();
       return;
     }
-    if (cur) this.setPose(cur.end ?? null);
-    // The last frame stays a moment so the still under it has decoded.
-    window.setTimeout(() => {
-      if (!this.current) this.clip.style.opacity = "0.004";
-    }, 60);
+    // Her still under the last frame is the same picture, so the take goes without a blink.
+    this.setPose(cur.end ?? null);
+    const token = this.token;
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        if (token === this.token && !this.current) c.style.opacity = "0.004";
+      }),
+    );
     cb?.();
-  };
+  }
 
   /** Mariam's still beside a model (the last frame of her walk there). */
   static besideStill(project: ProjectId) {
@@ -283,7 +429,7 @@ export class KlingRoom {
 
   dispose() {
     this.stop();
-    this.clip.removeEventListener("ended", this.ended);
+    for (const c of this.clips) c.removeEventListener("ended", this.ended);
     this.el.remove();
   }
 }

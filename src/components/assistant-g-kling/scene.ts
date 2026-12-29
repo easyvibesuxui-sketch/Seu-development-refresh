@@ -5,6 +5,11 @@
  * project (project, block, floor, apartment), where the live camera and the real sun are needed;
  * Mariam is not in that picture (she keeps talking by voice and in the phone) and is back beside the
  * model she walked to when the visitor steps back into the room.
+ *
+ * Into a project and back is one move: the room picture zooms into the tapped model's glass case while
+ * the live 3D model grows out of exactly that case (both share one zoom, so they stay on top of each
+ * other), and the 3D view melts in from the model outwards. Back in the room the same move runs in
+ * reverse, with the 3D camera held where it was.
  */
 
 import * as THREE from "three";
@@ -13,7 +18,7 @@ import type { Place } from "@/components/assistant-g/engine";
 import { ShowroomScene as DrawnScene, type SceneEvents, type Target } from "@/components/assistant-g/scene";
 import { WALKS } from "@/data/assistant";
 import { withBase } from "@/data/projects";
-import { KlingRoom, MODEL_RECTS } from "./room";
+import { KlingRoom, MAX_STILL_W, MODEL_RECTS, type Rect } from "./room";
 import { facadeMaterials, mapBox, setNight, streetTop, tex, tileTop, topMaterials, woodMaterial } from "./textures";
 
 export { webglAvailable } from "@/components/assistant-g/scene";
@@ -22,19 +27,30 @@ export type { Target, TargetKind, SceneEvents } from "@/components/assistant-g/s
 /** A target placed on the room still rather than in 3D: x, y are shares of the still. */
 const STILL_Z = -9999;
 
-/** The camera glide from the room into each model (Kling, option A); its last frame is the 3D project view. Missing ones dissolve. */
-const GLIDES: Partial<Record<ProjectId, string>> = { varketili: "glide-varketili", "green-yard": "glide-green-yard", vasilisko: "glide-vasilisko" };
-/** Glides play this much faster than filmed. Each take ends on the 3D project view framed on the whole
- * screen (no phone, no sheet), so the live view takes over at its last frame framed the same way and only
- * then eases into the part of the screen the phone leaves free. */
-const GLIDE_RATE = 1.25;
-const GLIDE_LEN = 5.1;
-const NO_INSETS = { right: 0, bottom: 0, top: 0 };
-/** The takes were framed like the 3D view on a 16:9 screen in landscape (lens 45°), in daylight (G's showroom sun). */
-const TAKE_ASPECT = 16 / 9;
-const TAKE_FOV = 45;
+/** The zoom into a model and back out (seconds). */
+const ZOOM_IN = 1.35;
+const ZOOM_OUT = 1.15;
+/** The room still is daylight: G's showroom sun, which the 3D view keeps while it meets the still. */
 const DAY_SUN = { az: 205, alt: 48 };
-type Insets = { right: number; bottom: number; top: number };
+
+type View = { target: THREE.Vector3; dist: number; az: number; el: number };
+type Zoom = {
+  /** 1 into the model, -1 back to the room; t runs 0 (room) .. 1 (3D view). */
+  dir: 1 | -1;
+  t: number;
+  project: ProjectId;
+  /** The still as laid out in the room, and the model's glass case in it (screen px). */
+  from: Rect;
+  r2: Rect;
+  /** Going back, the 3D camera stays where it was while the room comes back. */
+  frozen: { view: View; fov: number } | null;
+};
+
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const smooth = (a: number, b: number, x: number) => {
+  const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 /** G's model colours (scene.ts buildModels) and the Kling surface each one becomes. */
 const BUILDING = "f5f2ec";
@@ -54,16 +70,14 @@ export class ShowroomScene extends DrawnScene {
   private seq = 0;
   private at: ProjectId | null = null;
   private talkingClip = false;
-  private canvasFade: number | null = null;
-  /** The insets the page asked for; while a glide plays the 3D view is framed without them (insetHold), then eases in. */
-  private realInsets: Insets = { ...NO_INSETS };
-  private insetHold = false;
-  private insetEase: { from: Insets; t: number } | null = null;
   private lastSun = 0;
-  /** Hand-over framing: 0 = the take's 16:9 frame (cover-cropped like the video), 1 = the page's own; null = not handing over. */
-  private frameK: number | null = null;
-  /** The take is daylight: the sun waits at the showroom's daylight until the view has settled, then moves to the real time. */
-  private sunBlend: number | null = null;
+  private zoom: Zoom | null = null;
+  /** 1 = the showroom's daylight (as the room still), 0 = the real sun; it lets go slowly after the zoom. */
+  private dayHold = 0;
+  /** Her walk back from a model waits until the room is back. */
+  private pendingBack: string | null = null;
+  /** Frames drawn while the canvas is hidden, to have the shaders and pictures ready before the first zoom. */
+  private warm = 0;
 
   constructor(canvas: HTMLCanvasElement, ev: SceneEvents, opts: { reduced: boolean; mobile: boolean }) {
     super(canvas, ev, opts);
@@ -72,12 +86,12 @@ export class ShowroomScene extends DrawnScene {
     this.room.reduced = opts.reduced;
     this.room.mobile = opts.mobile;
     canvas.style.position = "relative";
-    canvas.style.transition = "opacity 0.45s ease";
     this.mariam.root.visible = false;
     this.dress();
     // Inside a project the room around the model is the Kling room, softly out of focus.
     const bg = tex("room-blur", false);
     this.scene.background = bg;
+    this.renderer.compile(this.scene, this.camera);
     this.resizeRoom();
     window.addEventListener("resize", this.resizeRoom);
     this.enterRoom(true);
@@ -165,88 +179,30 @@ export class ShowroomScene extends DrawnScene {
     const now = performance.now();
     const real = this.lastSun ? Math.min(0.25, (now - this.lastSun) / 1000) : dt;
     this.lastSun = now;
+    const z = this.zoom;
+    // While the 3D view meets the daylight still it is in daylight too (no bright-to-dark switch); after
+    // the zoom the sun moves to the real time in 1.5 s, and going back it returns to daylight with the zoom.
+    if (z) this.dayHold = z.dir === 1 ? 1 : Math.max(this.dayHold, 1 - ease(z.t));
+    else if (this.dayHold > 0) this.dayHold = Math.max(0, this.dayHold - real / 1.5);
     const s = this.sunState;
-    if (this.sunBlend !== null && s.active) {
-      // The takes are daylight: while one hands over, the 3D view is in the showroom's daylight too
-      // (no bright-to-dark switch at the fade). Once the view has settled, the sun moves to the real
-      // time in 1.5 s, so an evening visit sees the evening arrive.
-      if (!this.insetHold && !this.insetEase) this.sunBlend = Math.min(1, this.sunBlend + real / 1.5);
-      const k = this.sunBlend * this.sunBlend * (3 - 2 * this.sunBlend);
+    if (this.dayHold > 0 && s.active) {
+      const k = 1 - smooth(0, 1, 1 - this.dayHold);
       const da = ((((s.az - DAY_SUN.az) % 360) + 540) % 360) - 180;
-      this.sunState = { az: DAY_SUN.az + da * k, alt: DAY_SUN.alt + (s.alt - DAY_SUN.alt) * k, active: true };
+      this.sunState = { az: s.az - da * k, alt: s.alt + (DAY_SUN.alt - s.alt) * k, active: true };
       super.applySun(real);
       this.sunState = s;
-      if (this.sunBlend >= 1) this.sunBlend = null;
     } else super.applySun(real);
     setNight(this.nightK);
     // The blurred room behind the model darkens with the evening too.
     this.scene.backgroundIntensity = 1 - this.nightK * 0.62;
-    this.stepInsets(real);
+    this.stepZoom(real);
   }
 
-  /* ---------------- insets: whole screen during a glide, then the free part ---------------- */
-
-  /** Frames the 3D view for these insets without resizing the canvas (base setInsets minus the resize).
-   * During a hand-over (frameK) the camera first sees the take's own frame: a 16:9 picture covering the
-   * screen, of which the screen shows the centre (as the video is cover-cropped), with the take's lens;
-   * as frameK goes to 1 this becomes the page's own framing. */
-  private frameInsets(i: Insets) {
-    this.insets = i;
-    const { w, h } = this.size;
-    const f = this.handFrame();
-    this.camera.aspect = f.vw / f.vh;
-    this.camera.setViewOffset(f.vw, f.vh, (f.vw - w) / 2 + i.right / 2, (f.vh - h) / 2 + (i.bottom - i.top) / 2, w, h);
-    if (this.frameK !== null) this.fovNow = f.fov;
-    this.camera.fov = this.fovNow;
-    this.camera.updateProjectionMatrix();
-    if (this.atDoor) return;
-    if (!this.glide && !this.intro) this.view = this.viewFor();
-    else if (this.glide) this.glide.to = this.viewFor();
-  }
-
-  /** The virtual full frame and lens for the current hand-over step (the page's own outside a hand-over). */
-  private handFrame() {
-    const { w, h } = this.size;
-    const own = w / h < 1 ? 60 : 45; // G's baseFov
-    if (this.frameK === null) return { vw: w, vh: h, fov: own };
-    const fw = Math.max(w, h * TAKE_ASPECT);
-    const fh = fw / TAKE_ASPECT;
-    const k = this.frameK;
-    return { vw: fw + (w - fw) * k, vh: fh + (h - fh) * k, fov: TAKE_FOV + (own - TAKE_FOV) * k };
-  }
-
-  protected baseFov() {
-    // G types its lens as 45 | 60; during a hand-over it passes between the two.
-    return this.frameK === null ? super.baseFov() : (this.handFrame().fov as 45 | 60);
-  }
-
-  protected viewFor() {
-    if (this.frameK === null) return super.viewFor();
-    // G fits the model into size minus insets; during a hand-over that size is the virtual frame.
-    const f = this.handFrame();
-    const real = this.size;
-    this.size = { w: f.vw, h: f.vh };
-    try {
-      return super.viewFor();
-    } finally {
-      this.size = real;
-    }
-  }
-
-  private stepInsets(dt: number) {
-    const e = this.insetEase;
-    if (!e) return;
-    e.t = Math.min(1, e.t + dt / 1.1);
-    const k = e.t * e.t * (3 - 2 * e.t);
-    const to = this.realInsets;
-    const lerp = (a: number, b: number) => a + (b - a) * k;
-    if (this.frameK !== null) this.frameK = k;
-    this.frameInsets({ right: lerp(e.from.right, to.right), bottom: lerp(e.from.bottom, to.bottom), top: lerp(e.from.top, to.top) });
-    if (e.t >= 1) {
-      this.insetEase = null;
-      this.frameK = null;
-      super.setInsets(to);
-    }
+  /** Draws only while the canvas can be seen (and for a few frames at the start, to have everything ready). */
+  protected draw() {
+    if (this.room && this.roomMode && !this.zoom && this.canvas.style.opacity === "0" && (this.warm ?? 0) > 30) return;
+    this.warm = (this.warm ?? 0) + 1;
+    super.draw();
   }
 
   /* ---------------- inside a floor: Kling floors and furniture ---------------- */
@@ -351,11 +307,9 @@ export class ShowroomScene extends DrawnScene {
 
   private resizeRoom = () => {
     this.room.resize(this.size.w, this.size.h);
-    // G's resize has just put the page's framing back; a hand-over keeps its own.
-    if (this.insetHold || this.insetEase) this.frameInsets(this.insets);
   };
 
-  /** The room in Kling pictures; the canvas fades out. */
+  /** The room in Kling pictures; the canvas hidden. */
   private enterRoom(instant = false) {
     this.roomMode = true;
     this.room.show(true);
@@ -363,70 +317,174 @@ export class ShowroomScene extends DrawnScene {
     this.fadeCanvas(false, instant);
   }
 
-  /** Inside a project: the 3D canvas over the room, after the glide (or a dissolve). */
-  private enterZoom(project: ProjectId) {
-    const n = ++this.seq;
-    const glide = GLIDES[project];
-    let shown = false;
-    const reveal = () => {
-      if (n !== this.seq || shown) return;
-      shown = true;
-      this.roomMode = false;
-      this.fadeCanvas(true, false, 0.6);
-      window.setTimeout(() => {
-        if (n !== this.seq) return;
-        this.room.stop();
-        this.room.show(false);
-        if (this.insetHold) {
-          // Now the view eases from the whole screen into the part the phone leaves free.
-          this.insetHold = false;
-          this.insetEase = { from: { ...this.insets }, t: 0 };
-        }
-      }, 650);
-    };
-    if (!glide || this.reduced) {
-      reveal();
-      return;
-    }
-    // While the take plays, the 3D view is framed on the whole screen like the take's last frame.
-    this.insetHold = true;
-    this.insetEase = null;
-    this.frameK = 0;
-    this.sunBlend = 0;
-    this.frameInsets(NO_INSETS);
-    // The glide starts on Mariam at her place: from beside another model she is first there again.
-    this.room.setPose(null);
-    this.room.setLayout("glide");
-    window.setTimeout(() => {
-      if (n !== this.seq) return;
-      // A little faster than filmed; its last frame is the 3D view, which fades in over it.
-      this.room.play(glide, { dir: "assistant-g-kling", end: null, rate: GLIDE_RATE, hold: true, onEnd: reveal });
-      window.setTimeout(reveal, (GLIDE_LEN / GLIDE_RATE + 1.5) * 1000);
-    }, 650);
-  }
-
   private fadeCanvas(on: boolean, instant: boolean, secs = 0.45) {
     const c = this.canvas;
-    if (this.canvasFade) window.clearTimeout(this.canvasFade);
     c.style.transition = instant ? "none" : `opacity ${secs}s ease`;
     c.style.opacity = on ? "1" : "0";
   }
 
-  /** Any held or easing insets give way to the page's at once (back in the room, a new visit). */
-  private dropInsetHold() {
-    this.sunBlend = null;
-    if (!this.insetHold && !this.insetEase) return;
-    this.insetHold = false;
-    this.insetEase = null;
-    this.frameK = null;
-    super.setInsets(this.realInsets);
+  /** The model's box on the screen (px) as the 3D camera sees it now. */
+  private modelOnScreen(id: ProjectId): Rect {
+    const box = this.models.get(id)!.box;
+    const { w, h } = this.size;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    const v = new THREE.Vector3();
+    this.camera.updateMatrixWorld();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(this.camera);
+      const x = ((v.x + 1) / 2) * w;
+      const y = ((1 - v.y) / 2) * h;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  }
+
+  /** Into a project: the room zooms into the tapped model while the 3D model grows out of it. */
+  private enterZoom(project: ProjectId) {
+    this.seq++;
+    this.roomMode = false;
+    if (this.reduced) {
+      this.cancelZoom();
+      this.fadeCanvas(true, true);
+      this.room.stop();
+      this.room.show(false);
+      return;
+    }
+    // G eases its lens from the room's to the project's; here the 3D view is in place from the first frame.
+    this.fovNow = this.baseFov();
+    const from = { ...this.room.rect };
+    this.zoom = { dir: 1, t: 0, project, from, r2: this.room.modelRect(project, from), frozen: null };
+    this.room.show(true);
+    this.fadeCanvas(false, true);
+  }
+
+  /** Back in the room: the same move in reverse, from the 3D view as it was. */
+  private leaveZoom(project: ProjectId, frozen: { view: View; fov: number }) {
+    this.seq++;
+    this.roomMode = true;
+    this.room.setLayout("room", false);
+    const from = this.room.layoutRect("room");
+    const z = this.zoom;
+    // Turning back during the zoom in: from where that zoom is now.
+    const t = z && z.project === project ? z.t : 1;
+    this.zoom = { dir: -1, t, project, from, r2: this.room.modelRect(project, from), frozen };
+    this.room.show(true);
+    this.canvas.style.transition = "none";
+  }
+
+  /** The camera's own framing: the whole canvas, centred in the part of the screen the phone leaves free (as G's resize). */
+  private baseOffset() {
+    const { w, h } = this.size;
+    this.camera.setViewOffset(w, h, this.insets.right / 2, (this.insets.bottom - this.insets.top) / 2, w, h);
+    this.camera.updateProjectionMatrix();
+  }
+
+  private stepZoom(dt: number) {
+    const z = this.zoom;
+    if (!z) return;
+    z.t = THREE.MathUtils.clamp(z.t + (z.dir * dt) / (z.dir === 1 ? ZOOM_IN : ZOOM_OUT), 0, 1);
+    const e = ease(z.t);
+    const c = this.canvas;
+    const { w, h } = this.size;
+    // One zoom for both pictures: at e = 0 the 3D model sits on the glass case in the still, at e = 1 the
+    // 3D view is the page's own and the still has grown with it. The 3D zoom is a 2D one (the camera's
+    // view window), so the canvas always fills the screen and its blurred room has no edges.
+    this.baseOffset();
+    const r3 = this.modelOnScreen(z.project);
+    const c2 = { x: z.r2.x + z.r2.w / 2, y: z.r2.y + z.r2.h / 2 };
+    const c3 = { x: r3.x + r3.w / 2, y: r3.y + r3.h / 2 };
+    const s0 = z.r2.w / r3.w;
+    const s = Math.exp(Math.log(s0) * (1 - e));
+    const cx = c2.x + (c3.x - c2.x) * e;
+    const cy = c2.y + (c3.y - c2.y) * e;
+    if (e < 1) {
+      // A point p of the page's own view is drawn at (cx, cy) + s (p - c3).
+      const o = { x: this.insets.right / 2, y: (this.insets.bottom - this.insets.top) / 2 };
+      this.camera.setViewOffset(w, h, o.x + c3.x - cx / s, o.y + c3.y - cy / s, w / s, h / s);
+      this.camera.updateProjectionMatrix();
+    }
+    // Past MAX_STILL_W the still stops growing (around the model): by then the 3D view covers it.
+    const k = Math.min(s / s0, MAX_STILL_W / z.from.w);
+    const f = z.from;
+    this.room.override({ x: cx + k * (f.x - c2.x), y: cy + k * (f.y - c2.y), w: f.w * k, h: f.h * k });
+    // The 3D view melts in from the model outwards.
+    c.style.opacity = String(smooth(0.12, 0.6, e));
+    const R = Math.max(r3.w, r3.h) * s * (0.75 + 2.5 * smooth(0.3, 1, e)) + Math.hypot(w, h) * smooth(0.55, 1, e);
+    const mask = e >= 0.999 ? "" : `radial-gradient(circle ${Math.round(R)}px at ${Math.round(cx)}px ${Math.round(cy)}px, #000 50%, transparent 100%)`;
+    c.style.maskImage = mask;
+    c.style.setProperty("-webkit-mask-image", mask);
+    if (z.dir === 1 && z.t >= 1) {
+      this.zoom = null;
+      this.baseOffset();
+      this.room.stop();
+      this.room.show(false);
+    } else if (z.dir === -1 && z.t <= 0) {
+      this.zoom = null;
+      this.baseOffset();
+      c.style.opacity = "0";
+      c.style.maskImage = "";
+      c.style.setProperty("-webkit-mask-image", "");
+      this.room.override(null);
+      const back = this.pendingBack;
+      this.pendingBack = null;
+      if (back) {
+        const n = this.seq;
+        window.setTimeout(() => {
+          if (n === this.seq && this.at === null && this.roomMode && !this.zoom && !this.room.playing) this.room.play(back, { end: null });
+        }, 350);
+      }
+    }
+  }
+
+  /** Any zoom stops where it is: the canvas and the still are put straight. */
+  private cancelZoom() {
+    this.pendingBack = null;
+    if (!this.zoom) return;
+    this.zoom = null;
+    this.baseOffset();
+    const c = this.canvas;
+    c.style.maskImage = "";
+    c.style.setProperty("-webkit-mask-image", "");
+    this.room.override(null);
+  }
+
+  protected poseCamera() {
+    const f = this.zoom?.frozen;
+    if (!f) {
+      super.poseCamera();
+      return;
+    }
+    // Going back to the room the 3D camera stays where it was (G has already set the room's view).
+    const save = { view: this.view, user: this.user, px: this.parallax.x, py: this.parallax.y, fov: this.fovNow };
+    this.view = f.view;
+    this.user = { az: 0, el: 0, zoom: 1 };
+    this.parallax.x = this.parallax.y = 0;
+    this.fovNow = f.fov;
+    super.poseCamera();
+    this.view = save.view;
+    this.user = save.user;
+    this.parallax.x = save.px;
+    this.parallax.y = save.py;
+    this.fovNow = save.fov;
+  }
+
+  /** The camera as it is now (view with the visitor's turn and zoom folded in). */
+  private cameraNow(): { view: View; fov: number } {
+    const v = this.view;
+    return {
+      view: { target: v.target.clone(), dist: v.dist * this.user.zoom, az: v.az + this.user.az + this.parallax.x, el: THREE.MathUtils.clamp(v.el + this.user.el + this.parallax.y, 0.05, 1.45) },
+      fov: this.fovNow,
+    };
   }
 
   setInsets(i: { right: number; bottom: number; top: number }) {
-    this.realInsets = { ...i };
     this.room?.setInsets(i.right, i.bottom);
-    // During a glide (and while the view eases after it) the page's insets wait; the ease ends on them.
-    if (this.insetHold || this.insetEase) return;
     super.setInsets(i);
   }
 
@@ -438,13 +496,21 @@ export class ShowroomScene extends DrawnScene {
 
   setPlace(p: Place, instant = false) {
     const wasRoom = this.place.level === "room";
-    super.setPlace(p, instant || (wasRoom && p.level !== "room"));
-    if (p.level === "room") {
-      this.seq++;
-      this.dropInsetHold();
-      // Back before a glide has handed over: the take (or its held last frame) goes.
-      if (!wasRoom) this.room.stop();
-      this.enterRoom(instant);
+    const prevProject = this.place.project ?? null;
+    const toRoom = p.level === "room";
+    // Going back to the room from a project that can be seen: the camera is held for the zoom out.
+    const seen = !this.roomMode || this.zoom?.dir === 1;
+    const frozen = toRoom && !wasRoom && !instant && !this.reduced && seen && prevProject ? this.cameraNow() : null;
+    if (!toRoom && wasRoom) this.cancelZoom();
+    super.setPlace(p, instant || (wasRoom && !toRoom) || !!frozen);
+    if (toRoom) {
+      if (frozen && prevProject) this.leaveZoom(prevProject, frozen);
+      else {
+        this.seq++;
+        this.cancelZoom();
+        if (!wasRoom) this.room.stop();
+        this.enterRoom(instant);
+      }
     } else if (wasRoom && p.project) this.enterZoom(p.project);
   }
 
@@ -453,7 +519,8 @@ export class ShowroomScene extends DrawnScene {
   setDoor() {
     super.setDoor();
     this.seq++;
-    this.dropInsetHold();
+    this.cancelZoom();
+    this.dayHold = 0;
     this.at = null;
     this.roomMode = true;
     this.room.show(true);
@@ -468,7 +535,6 @@ export class ShowroomScene extends DrawnScene {
     }
     this.atDoor = false;
     const n = ++this.seq;
-    this.room.setPose(null);
     this.room.play("walkin", {
       dir: "assistant-g-kling",
       end: null,
@@ -494,6 +560,7 @@ export class ShowroomScene extends DrawnScene {
   mariamTo(project: ProjectId | null) {
     const from = this.at;
     this.at = project;
+    this.pendingBack = null;
     if (project) {
       // She walks over while the camera is in the model; back in the room she stands beside it.
       return;
@@ -501,15 +568,24 @@ export class ShowroomScene extends DrawnScene {
     if (from && WALKS[from]) {
       const w = WALKS[from]!;
       this.room.setPose(KlingRoom.besideStill(from));
+      if (this.zoom) {
+        // She walks back once the room is there again.
+        this.pendingBack = w.back;
+        return;
+      }
+      const n = this.seq;
       window.setTimeout(() => {
-        if (this.at === null && this.roomMode && !this.room.playing) this.room.play(w.back, { end: null });
+        if (n === this.seq && this.at === null && this.roomMode && !this.zoom && !this.room.playing) this.room.play(w.back, { end: null });
       }, 700);
     } else this.room.setPose(null);
   }
 
   gesture(g: "point" | "present" | "nod" | "wave", at?: Target | THREE.Vector3 | string) {
     super.gesture(g, at);
-    if (!this.roomMode || this.atDoor || this.intro || this.room.layout !== "room") return;
+    // A goodbye from inside a project: she stays beside the model she walked to. Her walk back would be cut
+    // half-way by the door picture a few seconds later.
+    if (g === "wave" && this.pendingBack) this.pendingBack = null;
+    if (!this.roomMode || this.zoom || this.pendingBack || this.atDoor || this.intro || this.room.layout !== "room") return;
     if (this.room.playing && !this.talkingClip) return;
     const besideVarketili = this.at === "varketili";
     const resting = this.at === null;
@@ -530,7 +606,7 @@ export class ShowroomScene extends DrawnScene {
 
   /** While her voice plays she talks (a looped take) where she has one. */
   private updateTalk() {
-    if (!this.roomMode || this.room.layout !== "room" || this.intro || this.atDoor) return;
+    if (!this.roomMode || this.zoom || this.pendingBack || this.room.layout !== "room" || this.intro || this.atDoor) return;
     const talk = this.mariam.talking;
     const clip = this.at === null ? "talk-rest" : this.at === "varketili" ? "talk-varketili" : null;
     if (talk && clip && !this.room.playing) {
@@ -542,8 +618,8 @@ export class ShowroomScene extends DrawnScene {
   /* ---------------- pointing in the room ---------------- */
 
   targets(): Target[] {
-    // Inside a project (also while its glide still plays) the project's own targets: the page reads them
-    // right after the place changes, so blocks are reachable by keyboard once the 3D view is in.
+    // Inside a project (also while it zooms in) the project's own targets: the page reads them right
+    // after the place changes, so blocks are reachable by keyboard once the 3D view is in.
     if (!this.roomMode || this.place.level !== "room") return super.targets();
     return (Object.keys(MODEL_RECTS) as ProjectId[]).map((id) => {
       const r = MODEL_RECTS[id];
@@ -552,8 +628,9 @@ export class ShowroomScene extends DrawnScene {
   }
 
   protected pick(x: number, y: number): Target | null {
+    if (this.zoom) return null; // nothing to pick while the view zooms
     if (!this.roomMode) return super.pick(x, y);
-    if (this.place.level !== "room") return null; // a glide is playing
+    if (this.place.level !== "room") return null;
     const sx = ((x + 1) / 2) * this.size.w;
     const sy = ((1 - y) / 2) * this.size.h;
     const [fx, fy] = this.room.toStill(sx, sy);
@@ -584,11 +661,17 @@ export class ShowroomScene extends DrawnScene {
       return;
     }
     this.updateTalk();
+    if (this.zoom) {
+      // Labels come back once the view stands still.
+      for (const { el } of this.anchors.values()) el.style.visibility = "hidden";
+      return;
+    }
     if (!this.roomMode) {
       super.updateAnchors();
       return;
     }
     this.room.setPan(this.panNow(), this.hovered?.kind === "model" ? (MODEL_RECTS[this.hovered.id as ProjectId].x0 + MODEL_RECTS[this.hovered.id as ProjectId].x1) / 2 : null);
+    this.room.tick();
     const w = this.size.w;
     for (const { el, pos, clamp } of this.anchors.values()) {
       if (pos.z !== STILL_Z || this.atDoor || this.intro || this.room.layout !== "room") {
