@@ -56,6 +56,11 @@ export class KlingRoom {
   el: HTMLDivElement;
   private box: HTMLDivElement;
   private frame: HTMLDivElement;
+  /** Mariam (her stills and takes) inside the frame, over the empty room. */
+  private fig!: HTMLDivElement;
+  private figAlpha = 1;
+  /** The door picture fading in over the room at the end of a visit. */
+  private doorCover: HTMLDivElement | null = null;
   private poses = new Map<string, HTMLImageElement>();
   private poseOn: HTMLImageElement | null = null;
   private clips: [HTMLVideoElement, HTMLVideoElement];
@@ -112,7 +117,17 @@ export class KlingRoom {
       return c;
     };
     this.clips = [mk(), mk()];
-    frame.append(...this.clips);
+    // Under her: the same frame with nobody in it (her Kling frames stitched where she does not stand), so
+    // she can fade out of a zoom without the wide still's own Mariam showing through.
+    const empty = document.createElement("img");
+    empty.alt = "";
+    empty.src = asset("empty.jpg", "assistant-g-kling");
+    empty.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover";
+    empty.decode?.().catch(() => {});
+    const fig = (this.fig = document.createElement("div"));
+    fig.style.cssText = "position:absolute;inset:0";
+    fig.append(...this.clips);
+    frame.append(empty, fig);
     box.append(still, frame);
     el.append(back, box);
     host.insertBefore(el, before);
@@ -301,7 +316,7 @@ export class KlingRoom {
       img.src = url;
       img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0";
       img.decode?.().catch(() => {});
-      this.frame.insertBefore(img, this.clips[0]);
+      this.fig.insertBefore(img, this.clips[0]);
       this.poses.set(url, img);
     }
     return img;
@@ -316,9 +331,51 @@ export class KlingRoom {
     this.poseOn = img;
   }
 
-  /** The door: its picture fills the frame. */
-  door() {
+  /** How much of Mariam shows (1 = all, 0 = the empty room): she fades out of a zoom into a model and back in. */
+  setFigure(a: number) {
+    const v = Math.round(Math.min(1, Math.max(0, a)) * 1000) / 1000;
+    if (v === this.figAlpha) return;
+    this.figAlpha = v;
+    this.fig.style.opacity = v >= 1 ? "" : String(v);
+  }
+
+  /** The door: its picture fills the frame. `fade`: from the room, the door picture fades in over it first. */
+  door(fade = false) {
     this.stop();
+    this.setFigure(1);
+    const cover = this.doorCover;
+    if (cover) {
+      cover.remove();
+      this.doorCover = null;
+    }
+    if (fade && !this.reduced && this.layoutNow === "room" && this.el.style.visibility !== "hidden") {
+      // The door as the "frame" layout will draw it, over the room; under it the room turns into the door.
+      const r = this.layoutRect("frame");
+      const c = (this.doorCover = document.createElement("div"));
+      c.style.cssText = `position:absolute;left:${r.x + F.x * r.w}px;top:${r.y + F.y * r.h}px;width:${F.w * r.w}px;height:${F.h * r.h}px;opacity:0;transition:opacity 0.45s ease`;
+      const img = this.poseImg(DOOR).cloneNode() as HTMLImageElement;
+      img.style.opacity = "1";
+      c.append(img);
+      this.el.append(c);
+      const swap = () => {
+        if (this.doorCover !== c) return;
+        this.setPose(DOOR);
+        this.setLayout("frame", false);
+        c.style.transition = "opacity 0.3s ease";
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => (c.style.opacity = "0")));
+        window.setTimeout(() => {
+          if (this.doorCover === c) this.doorCover = null;
+          c.remove();
+        }, 400);
+      };
+      const go = () => {
+        c.style.opacity = "1";
+        window.setTimeout(swap, 480);
+      };
+      if (img.decode) img.decode().then(go, go);
+      else go();
+      return;
+    }
     this.setPose(DOOR);
     this.setLayout("frame", false);
   }

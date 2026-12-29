@@ -65,6 +65,7 @@ const TRUNK = "a58a6d";
 const FACADE_BY_BLOCK: Record<string, string> = { v2: "facade-grey", v3: "facade-red", v4: "facade-grey", v6: "facade-red", v7: "facade-white", v8: "facade-grey", v9: "facade-white" };
 
 export class ShowroomScene extends DrawnScene {
+  protected roomLabelsAvoidTag = true;
   private room: KlingRoom;
   private roomMode = true;
   private seq = 0;
@@ -72,6 +73,7 @@ export class ShowroomScene extends DrawnScene {
   private talkingClip = false;
   private lastSun = 0;
   private zoom: Zoom | null = null;
+  private doorShown = false;
   /** 1 = the showroom's daylight (as the room still), 0 = the real sun; it lets go slowly after the zoom. */
   private dayHold = 0;
   /** Her walk back from a model waits until the room is back. */
@@ -313,6 +315,7 @@ export class ShowroomScene extends DrawnScene {
   private enterRoom(instant = false) {
     this.roomMode = true;
     this.room.show(true);
+    this.room.setFigure(1);
     this.room.setLayout("room", !instant);
     this.fadeCanvas(false, instant);
   }
@@ -413,6 +416,9 @@ export class ShowroomScene extends DrawnScene {
     const k = Math.min(s / s0, MAX_STILL_W / z.from.w);
     const f = z.from;
     this.room.override({ x: cx + k * (f.x - c2.x), y: cy + k * (f.y - c2.y), w: f.w * k, h: f.h * k });
+    // Mariam fades out over the first part of the way in (and back in over the last part of the way out), so
+    // the zoom never blows her up over the model; the room stays, empty, under her.
+    this.room.setFigure(1 - smooth(0, 0.35, z.t));
     // The 3D view melts in from the model outwards.
     c.style.opacity = String(smooth(0.12, 0.6, e));
     const R = Math.max(r3.w, r3.h) * s * (0.75 + 2.5 * smooth(0.3, 1, e)) + Math.hypot(w, h) * smooth(0.55, 1, e);
@@ -452,6 +458,7 @@ export class ShowroomScene extends DrawnScene {
     c.style.maskImage = "";
     c.style.setProperty("-webkit-mask-image", "");
     this.room.override(null);
+    this.room.setFigure(1);
   }
 
   protected poseCamera() {
@@ -525,7 +532,9 @@ export class ShowroomScene extends DrawnScene {
     this.roomMode = true;
     this.room.show(true);
     this.fadeCanvas(false, true);
-    this.room.door();
+    // The end of a visit fades from the room to the door; the first door (page load) is there at once.
+    this.room.door(this.doorShown);
+    this.doorShown = true;
   }
 
   playIntro(done: () => void) {

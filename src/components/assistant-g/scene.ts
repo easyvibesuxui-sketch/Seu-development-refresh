@@ -69,6 +69,8 @@ export class ShowroomScene {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(45, 1, 0.01, 200);
   mariam: Mariam = this.makeMariam();
+  /** Room labels on a flat plan also keep clear of the open flat's tag (the Kling and Blender versions). */
+  protected roomLabelsAvoidTag = false;
   anchors = new Map<string, { el: HTMLElement; pos: THREE.Vector3; always?: boolean; clamp?: boolean; edge?: boolean }>();
 
   protected canvas: HTMLCanvasElement;
@@ -1247,7 +1249,8 @@ export class ShowroomScene {
     const h = this.size.h;
     let boxes: { l: number; t: number; r: number; b: number }[] | undefined;
     const rooms: { el: HTMLElement; x: number; y: number; w: number; h: number }[] = [];
-    for (const { el, pos, clamp, edge } of this.anchors.values()) {
+    let tag: { l: number; t: number; r: number; b: number } | null = null;
+    for (const [key, { el, pos, clamp, edge }] of this.anchors) {
       v.copy(pos).project(this.camera);
       let off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2;
       // Another project's model out of view (e.g. SEU Varketili from the Vasilisko zoom): its hit area waits at the
@@ -1275,17 +1278,25 @@ export class ShowroomScene {
         continue;
       }
       el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      // The open flat's black tag sits above its point (g.module.css .hoverLabel > span).
+      if (key === "hover" && this.roomLabelsAvoidTag && !el.hidden) {
+        const inner = el.firstElementChild as HTMLElement | null;
+        const tw = inner?.offsetWidth ?? 0;
+        const th = inner?.offsetHeight ?? 0;
+        if (tw && th) tag = { l: x - tw / 2, r: x + tw / 2, t: y - 14 - th, b: y - 14 };
+      }
     }
-    if (rooms.length) this.placeRoomLabels(rooms);
+    if (rooms.length) this.placeRoomLabels(rooms, tag ? [tag] : []);
   }
 
   /**
    * Room labels on a flat plan (centred on each room) can run into each other when the flat is framed small,
    * e.g. a short "Kitchen" label over a long "Living room" one (AIL-382 L2). The biggest labels keep their place;
    * one that would overlap a placed label moves up or down by its own height, and if every spot is taken it is hidden.
+   * Variants with `roomLabelsAvoidTag` also keep them off the open flat's black tag (phones, AIL-389 L3).
    */
-  private placeRoomLabels(rooms: { el: HTMLElement; x: number; y: number; w: number; h: number }[]) {
-    const placed: { l: number; t: number; r: number; b: number }[] = [];
+  private placeRoomLabels(rooms: { el: HTMLElement; x: number; y: number; w: number; h: number }[], taken: { l: number; t: number; r: number; b: number }[] = []) {
+    const placed: { l: number; t: number; r: number; b: number }[] = [...taken];
     const hits = (b: { l: number; t: number; r: number; b: number }) =>
       placed.some((p) => b.l < p.r + 2 && b.r > p.l - 2 && b.t < p.b + 2 && b.b > p.t - 2);
     for (const r of rooms.sort((a, b) => b.w - a.w)) {

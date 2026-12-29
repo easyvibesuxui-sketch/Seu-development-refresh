@@ -64,6 +64,7 @@ function plasterDetail(m: THREE.MeshBasicMaterial) {
 }
 
 export class ShowroomScene extends DrawnScene {
+  protected roomLabelsAvoidTag = true;
   private furniture = new Map<string, THREE.Mesh>();
   // Set by buildRoom(), which the base constructor calls before this class's field initialisers run;
   // a "= null" initialiser here would wipe it and leave the flat drawn walls over the baked room.
