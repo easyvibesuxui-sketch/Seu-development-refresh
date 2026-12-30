@@ -44,6 +44,13 @@ const SPAN = { x0: 0.17, x1: 0.815 };
 const REST = "/assistant-g-kling/rest.jpg";
 /** The strip of room-wide-day.jpg (px of 3104 x 1312) under her frame where her legs go on: public/assistant-g-kling/foot.jpg. */
 const FOOT = { x: 900, y: 1222, w: 420, h: 90 };
+/** Her legs below the frame when she is not at her place (beside a model, walking back, pointing): columns of her
+ * 1600 x 900 Kling frames that her legs can be in, the frame row the strip starts at (just above the frame's soft
+ * bottom edge) and the rows whose trouser pixels carry on to the still's bottom edge (AIL-391 M-3); the frames' last
+ * ~12 rows are a little darker (encoder edge), so the strip carries on from just above them. */
+const LEGS = { x0: 300, x1: 700, y0: 866, carry: 884, carryH: 4, srcW: 1600, srcH: 900 };
+/** Her takes at her place: foot.jpg carries her legs on under them. */
+const REST_TAKES = /^(talk-rest|present|visit|wave)$/;
 const DOOR = "/assistant-g-kling/door.jpg";
 
 /** "frame": the 16:9 takes cover the screen (the door, the walk-in). */
@@ -62,6 +69,12 @@ export class KlingRoom {
   private fig!: HTMLDivElement;
   private figAlpha = 1;
   private foot: HTMLImageElement;
+  /** Her own trouser pixels carried down from the frame to the still's bottom edge when she is not at her place. */
+  private legs: HTMLCanvasElement;
+  private legsCtx: CanvasRenderingContext2D | null;
+  private legsOn = false;
+  private legsRaf = 0;
+  private legsKey = "";
   /** The door picture fading in over the room at the end of a visit. */
   private doorCover: HTMLDivElement | null = null;
   private poses = new Map<string, HTMLImageElement>();
@@ -139,7 +152,22 @@ export class KlingRoom {
     foot.src = asset("foot.jpg", "assistant-g-kling");
     foot.style.cssText = `position:absolute;left:${(FOOT.x / 3104) * 100}%;top:${(FOOT.y / 1312) * 100}%;width:${(FOOT.w / 3104) * 100}%;height:${(FOOT.h / 1312) * 100}%;display:block`;
     foot.decode?.().catch(() => {});
-    box.append(still, foot, frame);
+    // Elsewhere (beside a model, walking back) her frame's soft bottom edge would end her shins above the floor's
+    // edge: a strip of her own Kling pixels (the dark trousers only, keyed out of the frame's bottom rows) goes on
+    // under the frame down to the still's bottom edge.
+    const fx = F.x * NW;
+    const fy = F.y * NH;
+    const fw = F.w * NW;
+    const fh = F.h * NH;
+    const top = fy + (LEGS.y0 / LEGS.srcH) * fh;
+    const rows = Math.ceil(((NH - top) / fh) * LEGS.srcH);
+    const legs = (this.legs = document.createElement("canvas"));
+    legs.width = LEGS.x1 - LEGS.x0;
+    legs.height = rows;
+    legs.setAttribute("aria-hidden", "true");
+    legs.style.cssText = `position:absolute;left:${((fx + (LEGS.x0 / LEGS.srcW) * fw) / NW) * 100}%;top:${(top / NH) * 100}%;width:${(((LEGS.x1 - LEGS.x0) / LEGS.srcW) * fw / NW) * 100}%;height:${((NH - top) / NH) * 100}%;display:block;opacity:0`;
+    this.legsCtx = legs.getContext("2d", { willReadFrequently: true });
+    box.append(still, foot, legs, frame);
     el.append(back, box);
     host.insertBefore(el, before);
     // Her stills are decoded up front, so showing one never shows the wide still under it for a frame.
@@ -157,6 +185,7 @@ export class KlingRoom {
   setLayout(l: Layout, animate = true) {
     if (this.layoutNow === l) return;
     this.layoutNow = l;
+    this.syncFoot();
     this.place(animate, true);
   }
 
@@ -352,12 +381,54 @@ export class KlingRoom {
     this.syncFoot();
   }
 
-  /** Her legs below the frame follow her: there while she is at her place, faded with her, gone elsewhere. */
+  /** Her legs below the frame follow her: foot.jpg while she is at her place, her own carried-down trousers elsewhere. */
   private syncFoot() {
     if (!this.foot) return;
-    const at = this.poseOn === this.poseImg(REST);
-    this.foot.style.opacity = at ? String(this.figAlpha) : "0";
+    const atRest = this.poseOn === this.poseImg(REST) && (!this.current || REST_TAKES.test(this.current.src));
+    this.foot.style.opacity = atRest ? String(this.figAlpha) : "0";
+    const on = !atRest && this.layoutNow === "room" && this.poseOn !== this.poseImg(DOOR) && !!this.legsCtx;
+    this.legs.style.opacity = on ? String(this.figAlpha) : "0";
+    if (on === this.legsOn) return;
+    this.legsOn = on;
+    this.legsKey = "";
+    if (on) this.legsRaf = window.requestAnimationFrame(this.drawLegs);
+    else window.cancelAnimationFrame(this.legsRaf);
   }
+
+  /** Draws the strip from what is on screen in her frame (the take playing, else her still), every new frame. */
+  private drawLegs = () => {
+    if (!this.legsOn) return;
+    this.legsRaf = window.requestAnimationFrame(this.drawLegs);
+    const v = this.clips[this.active];
+    const video = !!this.current && v.style.opacity === "1" && v.readyState >= 2;
+    const src: HTMLVideoElement | HTMLImageElement | null = video ? v : this.poseOn;
+    if (!src || (!video && !(src as HTMLImageElement).complete)) return;
+    const key = video ? `${v.src}@${v.currentTime}` : (src as HTMLImageElement).src;
+    if (key === this.legsKey) return;
+    this.legsKey = key;
+    const ctx = this.legsCtx!;
+    const { width: w, height: h } = this.legs;
+    const sw = video ? v.videoWidth / LEGS.srcW : (src as HTMLImageElement).naturalWidth / LEGS.srcW;
+    const sh = video ? v.videoHeight / LEGS.srcH : (src as HTMLImageElement).naturalHeight / LEGS.srcH;
+    const own = LEGS.carry + LEGS.carryH - LEGS.y0; // her own rows, down to the rows that carry on
+    try {
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(src, LEGS.x0 * sw, LEGS.y0 * sh, w * sw, own * sh, 0, 0, w, own);
+      ctx.drawImage(src, LEGS.x0 * sw, LEGS.carry * sh, w * sw, LEGS.carryH * sh, 0, own, w, h - own);
+      const img = ctx.getImageData(0, 0, w, h);
+      const d = img.data;
+      // Keep only her dark trousers: the light floor under them comes from the still.
+      for (let i = 0; i < d.length; i += 4) {
+        const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        d[i + 3] = Math.max(0, Math.min(255, ((88 - l) / 30) * 255));
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch {
+      // A frame that cannot be read: leave her legs as the frame draws them.
+      this.legsOn = false;
+      this.legs.style.opacity = "0";
+    }
+  };
 
   /** The door: its picture fills the frame. `fade`: from the room, the door picture fades in over it first. */
   door(fade = false) {
@@ -428,6 +499,7 @@ export class KlingRoom {
     const token = ++this.token;
     this.onEnd = opts.onEnd ?? null;
     this.current = { src: name, loop: opts.loop, end: opts.end ?? null, hold: opts.hold, token };
+    this.syncFoot();
     // The next take loads in the element that is not on screen; the one on screen stays until the new one shows.
     const shownEl = this.clips[this.active];
     const showing = shownEl.style.opacity === "1";
@@ -473,6 +545,7 @@ export class KlingRoom {
     }
     this.current = null;
     this.onEnd = null;
+    this.syncFoot();
   }
 
   private ended = (e: Event) => this.finish(e.target as HTMLVideoElement);
@@ -489,6 +562,7 @@ export class KlingRoom {
     }
     // Her still under the last frame is the same picture, so the take goes without a blink.
     this.setPose(cur.end ?? null);
+    this.syncFoot();
     const token = this.token;
     window.requestAnimationFrame(() =>
       window.requestAnimationFrame(() => {
@@ -506,6 +580,8 @@ export class KlingRoom {
 
   dispose() {
     this.stop();
+    this.legsOn = false;
+    window.cancelAnimationFrame(this.legsRaf);
     for (const c of this.clips) c.removeEventListener("ended", this.ended);
     this.el.remove();
   }
